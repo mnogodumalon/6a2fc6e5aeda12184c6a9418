@@ -29,7 +29,7 @@ import { GasthaeuserDialog } from '@/components/dialogs/GasthaeuserDialog';
 import {
   IconAlertCircle, IconTool, IconRefresh, IconCheck,
   IconPlus, IconPencil, IconTrash, IconCalendar, IconRoute,
-  IconUsers, IconBuildingStore, IconMapPin, IconClock,
+  IconUsers, IconBuildingStore, IconMapPin,
   IconMountain, IconChevronRight, IconBike,
 } from '@tabler/icons-react';
 
@@ -129,6 +129,30 @@ export default function DashboardOverview() {
 
   return (
     <div className="space-y-6">
+      {/* ── Workflow Shortcuts ────────────────────────────────────────────── */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <a href="#/intents/fahrt-planen" className="flex items-center gap-4 bg-card border border-border border-l-4 border-l-primary rounded-xl p-4 shadow-sm hover:shadow-md transition-shadow overflow-hidden min-w-0">
+          <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+            <IconBike size={20} className="text-primary" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold text-sm truncate">Fahrt planen</p>
+            <p className="text-xs text-muted-foreground truncate">Route auswählen, Termin festlegen, Mitglieder einladen</p>
+          </div>
+          <IconChevronRight size={16} className="text-muted-foreground shrink-0" />
+        </a>
+        <a href="#/intents/route-erfassen" className="flex items-center gap-4 bg-card border border-border border-l-4 border-l-primary rounded-xl p-4 shadow-sm hover:shadow-md transition-shadow overflow-hidden min-w-0">
+          <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+            <IconRoute size={20} className="text-primary" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold text-sm truncate">Route erfassen</p>
+            <p className="text-xs text-muted-foreground truncate">Neue Strecke anlegen und Gasthäuser verknüpfen</p>
+          </div>
+          <IconChevronRight size={16} className="text-muted-foreground shrink-0" />
+        </a>
+      </div>
+
       {/* ── KPI Strip ─────────────────────────────────────────────────────── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard
