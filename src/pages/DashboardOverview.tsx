@@ -6,6 +6,9 @@ import { APP_IDS, LOOKUP_OPTIONS } from '@/types/app';
 import { LivingAppsService, extractRecordId, createRecordUrl } from '@/services/livingAppsService';
 import { formatDateTime, formatDate } from '@/lib/formatters';
 import { AI_PHOTO_SCAN, AI_PHOTO_LOCATION } from '@/config/ai-features';
+import { undoToast } from '@/lib/polish';
+import { de } from 'date-fns/locale';
+import { format } from 'date-fns';
 import { useState, useMemo } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
@@ -22,6 +25,7 @@ import {
   RecordAttachments,
   useRecordOverlayStack,
 } from '@/components/widgets/RecordView';
+import { CalendarWidget, type CalendarEvent } from '@/components/widgets/CalendarWidget';
 import { FahrtenDialog } from '@/components/dialogs/FahrtenDialog';
 import { RoutenDialog } from '@/components/dialogs/RoutenDialog';
 import { MitgliederDialog } from '@/components/dialogs/MitgliederDialog';
@@ -55,11 +59,12 @@ function levelColor(key: string | undefined) {
 }
 
 // ─── Tabs ─────────────────────────────────────────────────────────────────────
-type Tab = 'fahrten' | 'routen' | 'mitglieder' | 'gasthaeuser';
+type Tab = 'fahrten' | 'routen' | 'mitglieder' | 'gasthaeuser' | 'terminplaner';
 
 export default function DashboardOverview() {
   const {
     mitglieder, gasthaeuser, routen, fahrten,
+    setFahrten,
     mitgliederMap, gasthaeuserMap, routenMap,
     loading, error, fetchAll,
   } = useDashboardData();
@@ -74,6 +79,7 @@ export default function DashboardOverview() {
   const [fahrtenDialogOpen, setFahrtenDialogOpen] = useState(false);
   const [editingFahrt, setEditingFahrt] = useState<EnrichedFahrten | null>(null);
   const [deleteFahrt, setDeleteFahrt] = useState<EnrichedFahrten | null>(null);
+  const [calendarPrefillDate, setCalendarPrefillDate] = useState<string | null>(null);
   const fahrtenOverlay = useRecordOverlayStack<EnrichedFahrten>();
 
   // Routen dialog state
@@ -113,11 +119,63 @@ export default function DashboardOverview() {
     [sortedFahrten]
   );
 
+  // Calendar events for Terminplaner
+  const calendarEvents = useMemo<CalendarEvent[]>(() => {
+    const curNow = new Date();
+    return enrichedFahrten
+      .filter(f => f.fields.datum_uhrzeit)
+      .map(f => {
+        const routeId = extractRecordId(f.fields.route);
+        const route = routeId ? routenMap.get(routeId) : undefined;
+        const isPast = new Date(f.fields.datum_uhrzeit!) < curNow;
+        return {
+          id: `fahrten:${f.record_id}`,
+          start: f.fields.datum_uhrzeit!,
+          title: f.fields.titel ?? 'Ausfahrt',
+          subtitle: route?.fields.name
+            ? `${route.fields.name}${route.fields.streckenlaenge ? ` · ${route.fields.streckenlaenge} km` : ''}`
+            : undefined,
+          tone: (isPast ? 'default' : 'primary') as CalendarEvent['tone'],
+        };
+      });
+  }, [enrichedFahrten, routenMap]);
+
   if (loading) return <DashboardSkeleton />;
   if (error) return <DashboardError error={error} onRetry={fetchAll} />;
 
   // ─── KPIs ─────────────────────────────────────────────────────────────────
   const nextFahrt = upcomingFahrten[0];
+
+  // ─── Drag reschedule handler ───────────────────────────────────────────────
+  function handleEventDrop(eventId: string, newStart: string) {
+    const recordId = eventId.split(':')[1] ?? '';
+    const target = fahrten.find(f => f.record_id === recordId);
+    if (!target) return;
+    const prevDatum = target.fields.datum_uhrzeit;
+
+    setFahrten(fahrten.map(f =>
+      f.record_id === recordId
+        ? { ...f, fields: { ...f.fields, datum_uhrzeit: newStart } }
+        : f
+    ));
+
+    LivingAppsService.updateFahrtenEntry(recordId, { datum_uhrzeit: newStart })
+      .catch(() => fetchAll());
+
+    undoToast(
+      `Ausfahrt auf ${formatDateTime(newStart)} verschoben`,
+      () => {
+        setFahrten(prev => prev.map(f =>
+          f.record_id === recordId
+            ? { ...f, fields: { ...f.fields, datum_uhrzeit: prevDatum } }
+            : f
+        ));
+        if (prevDatum) {
+          LivingAppsService.updateFahrtenEntry(recordId, { datum_uhrzeit: prevDatum }).catch(() => fetchAll());
+        }
+      }
+    );
+  }
 
   // ─── Tab definitions ───────────────────────────────────────────────────────
   const tabs: { id: Tab; label: string; icon: React.ReactNode; count: number }[] = [
@@ -125,6 +183,7 @@ export default function DashboardOverview() {
     { id: 'routen', label: 'Routen', icon: <IconRoute size={16} className="shrink-0" />, count: routen.length },
     { id: 'mitglieder', label: 'Mitglieder', icon: <IconUsers size={16} className="shrink-0" />, count: mitglieder.length },
     { id: 'gasthaeuser', label: 'Gasthäuser', icon: <IconBuildingStore size={16} className="shrink-0" />, count: gasthaeuser.length },
+    { id: 'terminplaner', label: 'Terminplaner', icon: <IconCalendar size={16} className="shrink-0" />, count: upcomingFahrten.length },
   ];
 
   return (
@@ -184,7 +243,7 @@ export default function DashboardOverview() {
         <div className="space-y-4">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <h2 className="text-lg font-semibold">Ausfahrten</h2>
-            <Button size="sm" onClick={() => { setEditingFahrt(null); setFahrtenDialogOpen(true); }}>
+            <Button size="sm" onClick={() => { setEditingFahrt(null); setCalendarPrefillDate(null); setFahrtenDialogOpen(true); }}>
               <IconPlus size={15} className="mr-1.5 shrink-0" />Neue Ausfahrt
             </Button>
           </div>
@@ -198,7 +257,7 @@ export default function DashboardOverview() {
                   key={fahrt.record_id}
                   fahrt={fahrt}
                   routenMap={routenMap}
-                  onEdit={() => { setEditingFahrt(fahrt); setFahrtenDialogOpen(true); }}
+                  onEdit={() => { setEditingFahrt(fahrt); setCalendarPrefillDate(null); setFahrtenDialogOpen(true); }}
                   onDelete={() => setDeleteFahrt(fahrt)}
                   onClick={() => fahrtenOverlay.replace(fahrt)}
                   highlight
@@ -216,7 +275,7 @@ export default function DashboardOverview() {
                   key={fahrt.record_id}
                   fahrt={fahrt}
                   routenMap={routenMap}
-                  onEdit={() => { setEditingFahrt(fahrt); setFahrtenDialogOpen(true); }}
+                  onEdit={() => { setEditingFahrt(fahrt); setCalendarPrefillDate(null); setFahrtenDialogOpen(true); }}
                   onDelete={() => setDeleteFahrt(fahrt)}
                   onClick={() => fahrtenOverlay.replace(fahrt)}
                   highlight={false}
@@ -229,11 +288,43 @@ export default function DashboardOverview() {
             <div className="flex flex-col items-center justify-center py-20 gap-3">
               <IconBike size={48} className="text-muted-foreground" stroke={1.5} />
               <p className="text-muted-foreground text-sm">Noch keine Ausfahrten geplant.</p>
-              <Button size="sm" onClick={() => { setEditingFahrt(null); setFahrtenDialogOpen(true); }}>
+              <Button size="sm" onClick={() => { setEditingFahrt(null); setCalendarPrefillDate(null); setFahrtenDialogOpen(true); }}>
                 <IconPlus size={14} className="mr-1" />Erste Ausfahrt anlegen
               </Button>
             </div>
           )}
+        </div>
+      )}
+
+      {activeTab === 'terminplaner' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <h2 className="text-lg font-semibold">Terminplaner</h2>
+            <Button size="sm" onClick={() => { setEditingFahrt(null); setCalendarPrefillDate(null); setFahrtenDialogOpen(true); }}>
+              <IconPlus size={15} className="mr-1.5 shrink-0" />Neue Ausfahrt
+            </Button>
+          </div>
+          <CalendarWidget
+            events={calendarEvents}
+            locale={de}
+            defaultView="month"
+            onEventClick={(ev) => {
+              const recordId = ev.id.split(':')[1] ?? '';
+              const fahrt = enrichedFahrten.find(f => f.record_id === recordId);
+              if (fahrt) fahrtenOverlay.replace(fahrt);
+            }}
+            onEmptyClick={(date) => {
+              setEditingFahrt(null);
+              setCalendarPrefillDate(format(date, "yyyy-MM-dd'T'HH:mm"));
+              setFahrtenDialogOpen(true);
+            }}
+            onRangeCreate={(start) => {
+              setEditingFahrt(null);
+              setCalendarPrefillDate(format(start, "yyyy-MM-dd'T'HH:mm"));
+              setFahrtenDialogOpen(true);
+            }}
+            onEventDrop={handleEventDrop}
+          />
         </div>
       )}
 
@@ -333,7 +424,7 @@ export default function DashboardOverview() {
       {/* ── Dialogs ──────────────────────────────────────────────────────── */}
       <FahrtenDialog
         open={fahrtenDialogOpen}
-        onClose={() => { setFahrtenDialogOpen(false); setEditingFahrt(null); }}
+        onClose={() => { setFahrtenDialogOpen(false); setEditingFahrt(null); setCalendarPrefillDate(null); }}
         onSubmit={async (fields) => {
           if (editingFahrt) {
             await LivingAppsService.updateFahrtenEntry(editingFahrt.record_id, fields);
@@ -342,7 +433,7 @@ export default function DashboardOverview() {
           }
           fetchAll();
         }}
-        defaultValues={editingFahrt?.fields}
+        defaultValues={editingFahrt?.fields ?? (calendarPrefillDate ? { datum_uhrzeit: calendarPrefillDate } : undefined)}
         recordId={editingFahrt?.record_id}
         routenList={routen}
         mitgliederList={mitglieder}
@@ -453,7 +544,7 @@ export default function DashboardOverview() {
       <RecordOverlay
         open={!!fahrtenOverlay.top}
         onClose={fahrtenOverlay.close}
-        onEdit={() => { if (fahrtenOverlay.top) { setEditingFahrt(fahrtenOverlay.top); setFahrtenDialogOpen(true); } }}
+        onEdit={() => { if (fahrtenOverlay.top) { setEditingFahrt(fahrtenOverlay.top); setCalendarPrefillDate(null); setFahrtenDialogOpen(true); } }}
         placement="side"
         size="md"
       >
@@ -873,7 +964,7 @@ function DashboardSkeleton() {
         {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-24 rounded-2xl" />)}
       </div>
       <div className="flex gap-1">
-        {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-9 w-28 rounded-xl" />)}
+        {[...Array(5)].map((_, i) => <Skeleton key={i} className="h-9 w-28 rounded-xl" />)}
       </div>
       <Skeleton className="h-64 rounded-2xl" />
     </div>
