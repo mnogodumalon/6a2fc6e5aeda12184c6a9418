@@ -12,20 +12,6 @@ function resolveDisplay(url: unknown, map: Map<string, any>, ...fields: string[]
   return fields.map(f => String(r.fields[f] ?? '')).join(' ').trim();
 }
 
-interface RoutenMaps {
-  gasthaeuserMap: Map<string, Gasthaeuser>;
-}
-
-export function enrichRouten(
-  routen: Routen[],
-  maps: RoutenMaps
-): EnrichedRouten[] {
-  return routen.map(r => ({
-    ...r,
-    gasthaeuserName: resolveDisplay(r.fields.gasthaeuser, maps.gasthaeuserMap, 'name'),
-  }));
-}
-
 interface FahrtenMaps {
   routenMap: Map<string, Routen>;
   mitgliederMap: Map<string, Mitglieder>;
@@ -39,5 +25,19 @@ export function enrichFahrten(
     ...r,
     routeName: resolveDisplay(r.fields.route, maps.routenMap, 'name'),
     teilnehmerName: resolveDisplay(r.fields.teilnehmer, maps.mitgliederMap, 'vorname', 'nachname'),
+  }));
+}
+
+interface RoutenMaps {
+  gasthaeuserMap: Map<string, Gasthaeuser>;
+}
+
+export function enrichRouten(
+  routen: Routen[],
+  maps: RoutenMaps
+): EnrichedRouten[] {
+  return routen.map(r => ({
+    ...r,
+    gasthaeuserName: resolveDisplay(r.fields.gasthaeuser, maps.gasthaeuserMap, 'name'),
   }));
 }

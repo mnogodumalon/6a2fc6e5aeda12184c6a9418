@@ -1,15 +1,15 @@
 import { useState, useMemo, useCallback } from 'react';
 import { useDashboardData } from '@/hooks/useDashboardData';
-import type { Mitglieder, Gasthaeuser, Routen, Fahrten } from '@/types/app';
+import type { Fahrten, Mitglieder, Gasthaeuser, Routen } from '@/types/app';
 import { LivingAppsService, extractRecordId, cleanFieldsForApi } from '@/services/livingAppsService';
+import { FahrtenDialog } from '@/components/dialogs/FahrtenDialog';
+import { FahrtenViewDialog } from '@/components/dialogs/FahrtenViewDialog';
 import { MitgliederDialog } from '@/components/dialogs/MitgliederDialog';
 import { MitgliederViewDialog } from '@/components/dialogs/MitgliederViewDialog';
 import { GasthaeuserDialog } from '@/components/dialogs/GasthaeuserDialog';
 import { GasthaeuserViewDialog } from '@/components/dialogs/GasthaeuserViewDialog';
 import { RoutenDialog } from '@/components/dialogs/RoutenDialog';
 import { RoutenViewDialog } from '@/components/dialogs/RoutenViewDialog';
-import { FahrtenDialog } from '@/components/dialogs/FahrtenDialog';
-import { FahrtenViewDialog } from '@/components/dialogs/FahrtenViewDialog';
 import { BulkEditDialog } from '@/components/dialogs/BulkEditDialog';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PageShell } from '@/components/PageShell';
@@ -36,6 +36,16 @@ function fmtDate(d?: string) {
 }
 
 // Field metadata per entity for bulk edit and column filters
+const FAHRTEN_FIELDS = [
+  { key: 'titel', label: 'Titel der Ausfahrt', type: 'string/text' },
+  { key: 'datum_uhrzeit', label: 'Datum und Uhrzeit', type: 'date/datetimeminute' },
+  { key: 'treffpunkt', label: 'Treffpunkt', type: 'string/text' },
+  { key: 'treffpunkt_geo', label: 'Treffpunkt auf der Karte', type: 'geo' },
+  { key: 'route', label: 'Route', type: 'applookup/select', targetEntity: 'routen', targetAppId: 'ROUTEN', displayField: 'name' },
+  { key: 'max_teilnehmer', label: 'Maximale Teilnehmerzahl', type: 'number' },
+  { key: 'teilnehmer', label: 'Teilnehmer', type: 'multipleapplookup/select', targetEntity: 'mitglieder', targetAppId: 'MITGLIEDER', displayField: 'vorname' },
+  { key: 'bemerkungen_fahrt', label: 'Bemerkungen zur Ausfahrt', type: 'string/textarea' },
+];
 const MITGLIEDER_FIELDS = [
   { key: 'vorname', label: 'Vorname', type: 'string/text' },
   { key: 'nachname', label: 'Nachname', type: 'string/text' },
@@ -67,22 +77,12 @@ const ROUTEN_FIELDS = [
   { key: 'gasthaeuser', label: 'Gasthäuser (Pausen)', type: 'multipleapplookup/select', targetEntity: 'gasthaeuser', targetAppId: 'GASTHAEUSER', displayField: 'name' },
   { key: 'bemerkungen_route', label: 'Bemerkungen zur Route', type: 'string/textarea' },
 ];
-const FAHRTEN_FIELDS = [
-  { key: 'titel', label: 'Titel der Ausfahrt', type: 'string/text' },
-  { key: 'datum_uhrzeit', label: 'Datum und Uhrzeit', type: 'date/datetimeminute' },
-  { key: 'treffpunkt', label: 'Treffpunkt', type: 'string/text' },
-  { key: 'treffpunkt_geo', label: 'Treffpunkt auf der Karte', type: 'geo' },
-  { key: 'route', label: 'Route', type: 'applookup/select', targetEntity: 'routen', targetAppId: 'ROUTEN', displayField: 'name' },
-  { key: 'max_teilnehmer', label: 'Maximale Teilnehmerzahl', type: 'number' },
-  { key: 'teilnehmer', label: 'Teilnehmer', type: 'multipleapplookup/select', targetEntity: 'mitglieder', targetAppId: 'MITGLIEDER', displayField: 'vorname' },
-  { key: 'bemerkungen_fahrt', label: 'Bemerkungen zur Ausfahrt', type: 'string/textarea' },
-];
 
 const ENTITY_TABS = [
+  { key: 'fahrten', label: 'Fahrten', pascal: 'Fahrten' },
   { key: 'mitglieder', label: 'Mitglieder', pascal: 'Mitglieder' },
   { key: 'gasthaeuser', label: 'Gasthäuser', pascal: 'Gasthaeuser' },
   { key: 'routen', label: 'Routen', pascal: 'Routen' },
-  { key: 'fahrten', label: 'Fahrten', pascal: 'Fahrten' },
 ] as const;
 
 type EntityKey = typeof ENTITY_TABS[number]['key'];
@@ -91,18 +91,18 @@ export default function AdminPage() {
   const data = useDashboardData();
   const { loading, error, fetchAll } = data;
 
-  const [activeTab, setActiveTab] = useState<EntityKey>('mitglieder');
+  const [activeTab, setActiveTab] = useState<EntityKey>('fahrten');
   const [selectedIds, setSelectedIds] = useState<Record<EntityKey, Set<string>>>(() => ({
+    'fahrten': new Set(),
     'mitglieder': new Set(),
     'gasthaeuser': new Set(),
     'routen': new Set(),
-    'fahrten': new Set(),
   }));
   const [filters, setFilters] = useState<Record<EntityKey, Record<string, string>>>(() => ({
+    'fahrten': {},
     'mitglieder': {},
     'gasthaeuser': {},
     'routen': {},
-    'fahrten': {},
   }));
   const [showFilters, setShowFilters] = useState(false);
   const [dialogState, setDialogState] = useState<{ entity: EntityKey; record: any } | null>(null);
@@ -117,10 +117,10 @@ export default function AdminPage() {
 
   const getRecords = useCallback((entity: EntityKey) => {
     switch (entity) {
+      case 'fahrten': return (data as any).fahrten as Fahrten[] ?? [];
       case 'mitglieder': return (data as any).mitglieder as Mitglieder[] ?? [];
       case 'gasthaeuser': return (data as any).gasthaeuser as Gasthaeuser[] ?? [];
       case 'routen': return (data as any).routen as Routen[] ?? [];
-      case 'fahrten': return (data as any).fahrten as Fahrten[] ?? [];
       default: return [];
     }
   }, [data]);
@@ -128,12 +128,12 @@ export default function AdminPage() {
   const getLookupLists = useCallback((entity: EntityKey) => {
     const lists: Record<string, any[]> = {};
     switch (entity) {
-      case 'routen':
-        lists.gasthaeuserList = (data as any).gasthaeuser ?? [];
-        break;
       case 'fahrten':
         lists.routenList = (data as any).routen ?? [];
         lists.mitgliederList = (data as any).mitglieder ?? [];
+        break;
+      case 'routen':
+        lists.gasthaeuserList = (data as any).gasthaeuser ?? [];
         break;
     }
     return lists;
@@ -145,10 +145,6 @@ export default function AdminPage() {
     if (!id) return '—';
     const lists = getLookupLists(entity);
     void fieldKey; // ensure used for noUnusedParameters
-    if (entity === 'routen' && fieldKey === 'gasthaeuser') {
-      const match = (lists.gasthaeuserList ?? []).find((r: any) => r.record_id === id);
-      return match?.fields.name ?? '—';
-    }
     if (entity === 'fahrten' && fieldKey === 'route') {
       const match = (lists.routenList ?? []).find((r: any) => r.record_id === id);
       return match?.fields.name ?? '—';
@@ -157,15 +153,19 @@ export default function AdminPage() {
       const match = (lists.mitgliederList ?? []).find((r: any) => r.record_id === id);
       return match?.fields.vorname ?? '—';
     }
+    if (entity === 'routen' && fieldKey === 'gasthaeuser') {
+      const match = (lists.gasthaeuserList ?? []).find((r: any) => r.record_id === id);
+      return match?.fields.name ?? '—';
+    }
     return String(url);
   }, [getLookupLists]);
 
   const getFieldMeta = useCallback((entity: EntityKey) => {
     switch (entity) {
+      case 'fahrten': return FAHRTEN_FIELDS;
       case 'mitglieder': return MITGLIEDER_FIELDS;
       case 'gasthaeuser': return GASTHAEUSER_FIELDS;
       case 'routen': return ROUTEN_FIELDS;
-      case 'fahrten': return FAHRTEN_FIELDS;
       default: return [];
     }
   }, []);
@@ -260,6 +260,11 @@ export default function AdminPage() {
 
   const getServiceMethods = useCallback((entity: EntityKey) => {
     switch (entity) {
+      case 'fahrten': return {
+        create: (fields: any) => LivingAppsService.createFahrtenEntry(fields),
+        update: (id: string, fields: any) => LivingAppsService.updateFahrtenEntry(id, fields),
+        remove: (id: string) => LivingAppsService.deleteFahrtenEntry(id),
+      };
       case 'mitglieder': return {
         create: (fields: any) => LivingAppsService.createMitgliederEntry(fields),
         update: (id: string, fields: any) => LivingAppsService.updateMitgliederEntry(id, fields),
@@ -274,11 +279,6 @@ export default function AdminPage() {
         create: (fields: any) => LivingAppsService.createRoutenEntry(fields),
         update: (id: string, fields: any) => LivingAppsService.updateRoutenEntry(id, fields),
         remove: (id: string) => LivingAppsService.deleteRoutenEntry(id),
-      };
-      case 'fahrten': return {
-        create: (fields: any) => LivingAppsService.createFahrtenEntry(fields),
-        update: (id: string, fields: any) => LivingAppsService.updateFahrtenEntry(id, fields),
-        remove: (id: string) => LivingAppsService.deleteFahrtenEntry(id),
       };
       default: return null;
     }
@@ -620,6 +620,18 @@ export default function AdminPage() {
         </Table>
       </div>
 
+      {(createEntity === 'fahrten' || dialogState?.entity === 'fahrten') && (
+        <FahrtenDialog
+          open={createEntity === 'fahrten' || dialogState?.entity === 'fahrten'}
+          onClose={() => { setCreateEntity(null); setDialogState(null); }}
+          onSubmit={dialogState?.entity === 'fahrten' ? handleUpdate : (fields: any) => handleCreate('fahrten', fields)}
+          defaultValues={dialogState?.entity === 'fahrten' ? dialogState.record?.fields : undefined}
+          routenList={(data as any).routen ?? []}
+          mitgliederList={(data as any).mitglieder ?? []}
+          enablePhotoScan={AI_PHOTO_SCAN['Fahrten']}
+          enablePhotoLocation={AI_PHOTO_LOCATION['Fahrten']}
+        />
+      )}
       {(createEntity === 'mitglieder' || dialogState?.entity === 'mitglieder') && (
         <MitgliederDialog
           open={createEntity === 'mitglieder' || dialogState?.entity === 'mitglieder'}
@@ -651,16 +663,14 @@ export default function AdminPage() {
           enablePhotoLocation={AI_PHOTO_LOCATION['Routen']}
         />
       )}
-      {(createEntity === 'fahrten' || dialogState?.entity === 'fahrten') && (
-        <FahrtenDialog
-          open={createEntity === 'fahrten' || dialogState?.entity === 'fahrten'}
-          onClose={() => { setCreateEntity(null); setDialogState(null); }}
-          onSubmit={dialogState?.entity === 'fahrten' ? handleUpdate : (fields: any) => handleCreate('fahrten', fields)}
-          defaultValues={dialogState?.entity === 'fahrten' ? dialogState.record?.fields : undefined}
+      {viewState?.entity === 'fahrten' && (
+        <FahrtenViewDialog
+          open={viewState?.entity === 'fahrten'}
+          onClose={() => setViewState(null)}
+          record={viewState?.record}
+          onEdit={(r: any) => { setViewState(null); setDialogState({ entity: 'fahrten', record: r }); }}
           routenList={(data as any).routen ?? []}
           mitgliederList={(data as any).mitglieder ?? []}
-          enablePhotoScan={AI_PHOTO_SCAN['Fahrten']}
-          enablePhotoLocation={AI_PHOTO_LOCATION['Fahrten']}
         />
       )}
       {viewState?.entity === 'mitglieder' && (
@@ -686,16 +696,6 @@ export default function AdminPage() {
           record={viewState?.record}
           onEdit={(r: any) => { setViewState(null); setDialogState({ entity: 'routen', record: r }); }}
           gasthaeuserList={(data as any).gasthaeuser ?? []}
-        />
-      )}
-      {viewState?.entity === 'fahrten' && (
-        <FahrtenViewDialog
-          open={viewState?.entity === 'fahrten'}
-          onClose={() => setViewState(null)}
-          record={viewState?.record}
-          onEdit={(r: any) => { setViewState(null); setDialogState({ entity: 'fahrten', record: r }); }}
-          routenList={(data as any).routen ?? []}
-          mitgliederList={(data as any).mitglieder ?? []}
         />
       )}
 

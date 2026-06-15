@@ -21,6 +21,22 @@ export interface AttachmentInput {
   active?: boolean;
 }
 
+export interface Fahrten {
+  record_id: string;
+  createdat: string;
+  updatedat: string | null;
+  fields: {
+    titel?: string;
+    datum_uhrzeit?: string; // Format: YYYY-MM-DD oder ISO String
+    treffpunkt?: string;
+    treffpunkt_geo?: GeoLocation; // { lat, long, info }
+    route?: string; // applookup -> URL zu 'Routen' Record
+    max_teilnehmer?: number;
+    teilnehmer?: string;
+    bemerkungen_fahrt?: string;
+  };
+}
+
 export interface Mitglieder {
   record_id: string;
   createdat: string;
@@ -70,27 +86,11 @@ export interface Routen {
   };
 }
 
-export interface Fahrten {
-  record_id: string;
-  createdat: string;
-  updatedat: string | null;
-  fields: {
-    titel?: string;
-    datum_uhrzeit?: string; // Format: YYYY-MM-DD oder ISO String
-    treffpunkt?: string;
-    treffpunkt_geo?: GeoLocation; // { lat, long, info }
-    route?: string; // applookup -> URL zu 'Routen' Record
-    max_teilnehmer?: number;
-    teilnehmer?: string;
-    bemerkungen_fahrt?: string;
-  };
-}
-
 export const APP_IDS = {
+  FAHRTEN: '6a2fc6c9787a6f6c3edd0883',
   MITGLIEDER: '6a2fc6bf5a17cb134fb071e5',
   GASTHAEUSER: '6a2fc6c778b4ddeb3249504d',
   ROUTEN: '6a2fc6c9258174eb594cca48',
-  FAHRTEN: '6a2fc6c9787a6f6c3edd0883',
 } as const;
 
 
@@ -104,6 +104,16 @@ export const LOOKUP_OPTIONS: Record<string, Record<string, {key: string, label: 
 };
 
 export const FIELD_TYPES: Record<string, Record<string, string>> = {
+  'fahrten': {
+    'titel': 'string/text',
+    'datum_uhrzeit': 'date/datetimeminute',
+    'treffpunkt': 'string/text',
+    'treffpunkt_geo': 'geo',
+    'route': 'applookup/select',
+    'max_teilnehmer': 'number',
+    'teilnehmer': 'multipleapplookup/select',
+    'bemerkungen_fahrt': 'string/textarea',
+  },
   'mitglieder': {
     'vorname': 'string/text',
     'nachname': 'string/text',
@@ -135,16 +145,6 @@ export const FIELD_TYPES: Record<string, Record<string, string>> = {
     'gasthaeuser': 'multipleapplookup/select',
     'bemerkungen_route': 'string/textarea',
   },
-  'fahrten': {
-    'titel': 'string/text',
-    'datum_uhrzeit': 'date/datetimeminute',
-    'treffpunkt': 'string/text',
-    'treffpunkt_geo': 'geo',
-    'route': 'applookup/select',
-    'max_teilnehmer': 'number',
-    'teilnehmer': 'multipleapplookup/select',
-    'bemerkungen_fahrt': 'string/textarea',
-  },
 };
 
 type StripLookup<T> = {
@@ -154,7 +154,7 @@ type StripLookup<T> = {
 };
 
 // Helper Types for creating new records (lookup fields as plain strings for API)
+export type CreateFahrten = StripLookup<Fahrten['fields']>;
 export type CreateMitglieder = StripLookup<Mitglieder['fields']>;
 export type CreateGasthaeuser = StripLookup<Gasthaeuser['fields']>;
 export type CreateRouten = StripLookup<Routen['fields']>;
-export type CreateFahrten = StripLookup<Fahrten['fields']>;

@@ -19,7 +19,7 @@ import { RoutenDialog } from '@/components/dialogs/RoutenDialog';
 import { MitgliederDialog } from '@/components/dialogs/MitgliederDialog';
 import { DatePicker } from '@/components/DatePicker';
 import { Checkbox } from '@/components/ui/checkbox';
-import { IconCamera, IconChevronDown, IconCircleCheck, IconClipboard, IconCrosshair, IconFileText, IconLoader2, IconPhotoPlus, IconSparkles, IconUpload, IconX } from '@tabler/icons-react';
+import { IconAlertCircle, IconCamera, IconChevronDown, IconCircleCheck, IconClipboard, IconCrosshair, IconFileText, IconLoader2, IconPhotoPlus, IconSparkles, IconUpload, IconX } from '@tabler/icons-react';
 import { fileToDataUri, extractFromInput, extractPhotoMeta, reverseGeocode } from '@/lib/ai';
 import { GeoMapPicker } from '@/components/GeoMapPicker';
 
@@ -27,6 +27,9 @@ interface FahrtenDialogProps {
   open: boolean;
   onClose: () => void;
   onSubmit: (fields: Fahrten['fields']) => Promise<void>;
+  /** SHAPE-TOLERANT: lookup fields accept the bare key (string) or the
+   *  LookupValue object; applookup fields the bare record id or the full
+   *  record URL — the dialog normalizes both. */
   defaultValues?: Fahrten['fields'];
   /** Record id when editing — enables the attachments section. Omit on create. */
   recordId?: string;
@@ -36,20 +39,41 @@ interface FahrtenDialogProps {
   enablePhotoLocation?: boolean;
 }
 
+// defaultValues are SHAPE-TOLERANT: the dialog resolves bare lookup keys via
+// its own options and bare record ids via the field's target app — consumers
+// never carry the LookupValue/record-URL shape in their head.
+const NORMALIZE_APPLOOKUPS: Record<string, string> = {
+  route: APP_IDS.ROUTEN,
+  teilnehmer: APP_IDS.MITGLIEDER,
+};
+function normalizeDefaults(values: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...values };
+  for (const [k, appId] of Object.entries(NORMALIZE_APPLOOKUPS)) {
+    const v = out[k];
+    if (typeof v === 'string' && v !== '' && !v.startsWith('http')) out[k] = createRecordUrl(appId, v);
+    else if (Array.isArray(v)) out[k] = v.map(x => (typeof x === 'string' && x !== '' && !x.startsWith('http') ? createRecordUrl(appId, x) : x));
+  }
+  return out;
+}
+
 export function FahrtenDialog({ open, onClose, onSubmit, defaultValues, recordId, routenList, mitgliederList, enablePhotoScan = true, enablePhotoLocation = true }: FahrtenDialogProps) {
   const [fields, setFields] = useState<Partial<Fahrten['fields']>>({});
   const [saving, setSaving] = useState(false);
+  const normalizedDefaults = useMemo<Record<string, unknown> | undefined>(
+    () => (defaultValues ? normalizeDefaults(defaultValues as Record<string, unknown>) : undefined),
+    [defaultValues],
+  );
   // Dirty-tracking: in edit-mode the Speichern button is disabled until the
   // user actually changes something. JSON.stringify is good enough for our
   // fields (plain values + LookupValue objects + string arrays).
   const isDirty = useMemo(() => {
-    if (!defaultValues) return true;  // create-mode: always allow submit
+    if (!normalizedDefaults) return true;  // create-mode: always allow submit
     try {
-      return JSON.stringify(fields) !== JSON.stringify(defaultValues);
+      return JSON.stringify(fields) !== JSON.stringify(normalizedDefaults);
     } catch {
       return true;
     }
-  }, [fields, defaultValues]);
+  }, [fields, normalizedDefaults]);
   // Inline-Create state for "Routen" target. The dropdown's
   // "+ Neuer …" option opens a sub-dialog; on submit we POST, add the new
   // record to the local `extraRouten` list, and select it in
@@ -135,13 +159,14 @@ export function FahrtenDialog({ open, onClose, onSubmit, defaultValues, recordId
 
   useEffect(() => {
     if (open) {
-      setFields(applyDefaults((defaultValues ?? {}) as Record<string, unknown>, formEnhancements.defaults) as Partial<Fahrten['fields']>);
+      setFields(applyDefaults(normalizedDefaults ?? {}, formEnhancements.defaults) as Partial<Fahrten['fields']>);
       setPreview(null);
       setScanSuccess(false);
       setAiText('');
+      setSubmitError(null);
       setGeoFromPhoto(false);
     }
-  }, [open, defaultValues]);
+  }, [open, normalizedDefaults]);
   useEffect(() => {
     try { localStorage.setItem('ai-use-personal-info', String(usePersonalInfo)); } catch {}
   }, [usePersonalInfo]);
@@ -159,9 +184,16 @@ export function FahrtenDialog({ open, onClose, onSubmit, defaultValues, recordId
     }
   }
 
+  // Submit errors surface IN the dialog (it is modal — a banner in the page
+  // body would be hidden behind it). A consumer onSubmit that THROWS (the
+  // documented "throw to prevent closing" validation pattern) lands here:
+  // the dialog stays open, nothing is saved, the message is visible.
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
+    setSubmitError(null);
     try {
       // Fill empty number slots from computed values; user-typed values always win.
       // CRITICAL: only backend-mapped keys may be backfilled. Virtual computeds
@@ -180,6 +212,8 @@ export function FahrtenDialog({ open, onClose, onSubmit, defaultValues, recordId
       const clean = cleanFieldsForApi(merged, 'fahrten');
       await onSubmit(clean as Fahrten['fields']);
       onClose();
+    } catch (err) {
+      setSubmitError(err instanceof Error && err.message ? err.message : 'Speichern fehlgeschlagen.');
     } finally {
       setSaving(false);
     }
@@ -333,7 +367,7 @@ export function FahrtenDialog({ open, onClose, onSubmit, defaultValues, recordId
         <Label htmlFor="titel">Titel der Ausfahrt</Label>
         <Input
           id="titel"
-          placeholder="z. B. Sonntagstour Grunewald"
+          placeholder=""
           value={fields.titel ?? ''}
           onChange={e => setFields(f => ({ ...f, titel: e.target.value }))}
         />
@@ -344,7 +378,7 @@ export function FahrtenDialog({ open, onClose, onSubmit, defaultValues, recordId
         <Label htmlFor="datum_uhrzeit">Datum und Uhrzeit</Label>
         <DatePicker
           id="datum_uhrzeit"
-          placeholder="Wann startet die Fahrt?"
+          placeholder=""
           mode="datetime"
           value={fields.datum_uhrzeit ?? null}
           onChange={v => setFields(f => ({ ...f, datum_uhrzeit: v ?? undefined }))}
@@ -356,7 +390,7 @@ export function FahrtenDialog({ open, onClose, onSubmit, defaultValues, recordId
         <Label htmlFor="treffpunkt">Treffpunkt</Label>
         <Input
           id="treffpunkt"
-          placeholder="z. B. S-Bahn Nikolassee"
+          placeholder=""
           value={fields.treffpunkt ?? ''}
           onChange={e => setFields(f => ({ ...f, treffpunkt: e.target.value }))}
         />
@@ -421,7 +455,7 @@ export function FahrtenDialog({ open, onClose, onSubmit, defaultValues, recordId
         <Label htmlFor="route">Route</Label>
         <Combobox
           id="route"
-          placeholder="Welche Route fahren wir?"
+          placeholder=""
           items={routenListAll.map(r => ({
             id: r.record_id,
             label: String(r.fields.name ?? r.record_id),
@@ -443,7 +477,7 @@ export function FahrtenDialog({ open, onClose, onSubmit, defaultValues, recordId
           type="number"
           step="any"
           {...numberInputProps(formEnhancements, 'max_teilnehmer')}
-          placeholder="z. B. 15"
+          placeholder=""
           value={fields.max_teilnehmer !== undefined ? fields.max_teilnehmer : (computedValues['max_teilnehmer'] ?? '')}
           onChange={e => setFields(f => ({ ...f, max_teilnehmer: clampNumberValue(formEnhancements, 'max_teilnehmer', e.target.value) }))}
         />
@@ -454,7 +488,7 @@ export function FahrtenDialog({ open, onClose, onSubmit, defaultValues, recordId
         <Label htmlFor="teilnehmer">Teilnehmer</Label>
         <MultiCombobox
           id="teilnehmer"
-          placeholder="Wer nimmt teil?"
+          placeholder=""
           items={mitgliederListAll.map(r => ({
             id: r.record_id,
             label: String(r.fields.vorname ?? r.record_id),
@@ -473,7 +507,7 @@ export function FahrtenDialog({ open, onClose, onSubmit, defaultValues, recordId
         <Label htmlFor="bemerkungen_fahrt">Bemerkungen zur Ausfahrt</Label>
         <Textarea
           id="bemerkungen_fahrt"
-          placeholder="Besonderheiten, Ausrüstung, Treffpunkt-Details..."
+          placeholder=""
           value={fields.bemerkungen_fahrt ?? ''}
           onChange={e => setFields(f => ({ ...f, bemerkungen_fahrt: e.target.value }))}
           rows={3}
@@ -840,6 +874,12 @@ export function FahrtenDialog({ open, onClose, onSubmit, defaultValues, recordId
               </div>
             )}
           </div>
+          {submitError && (
+            <div className="flex items-start gap-2 border-t border-destructive/20 bg-destructive/10 px-6 py-2.5 text-sm text-destructive" role="alert">
+              <IconAlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+              <span className="min-w-0 break-words">{submitError}</span>
+            </div>
+          )}
           <DialogFooter className="sticky bottom-0 border-t bg-background/95 backdrop-blur px-6 py-3 gap-2">
             <Button type="button" variant="outline" onClick={onClose}>Abbrechen</Button>
             <Button

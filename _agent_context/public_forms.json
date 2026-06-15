@@ -2,6 +2,23 @@
   "version": 1,
   "forms": [
     {
+      "entity": "fahrten",
+      "app_id": "6a2fc6c9787a6f6c3edd0883",
+      "path": "/rest/apps/6a2fc6c9787a6f6c3edd0883/records",
+      "allowed_fields": [
+        "titel",
+        "datum_uhrzeit",
+        "treffpunkt",
+        "treffpunkt_geo",
+        "max_teilnehmer",
+        "teilnehmer",
+        "bemerkungen_fahrt"
+      ],
+      "pow": true,
+      "pow_difficulty": 50000,
+      "title": "Fahrten — Formular"
+    },
+    {
       "entity": "mitglieder",
       "app_id": "6a2fc6bf5a17cb134fb071e5",
       "path": "/rest/apps/6a2fc6bf5a17cb134fb071e5/records",
@@ -54,23 +71,6 @@
       "pow": true,
       "pow_difficulty": 50000,
       "title": "Routen — Formular"
-    },
-    {
-      "entity": "fahrten",
-      "app_id": "6a2fc6c9787a6f6c3edd0883",
-      "path": "/rest/apps/6a2fc6c9787a6f6c3edd0883/records",
-      "allowed_fields": [
-        "titel",
-        "datum_uhrzeit",
-        "treffpunkt",
-        "treffpunkt_geo",
-        "max_teilnehmer",
-        "teilnehmer",
-        "bemerkungen_fahrt"
-      ],
-      "pow": true,
-      "pow_difficulty": 50000,
-      "title": "Fahrten — Formular"
     }
   ]
 }

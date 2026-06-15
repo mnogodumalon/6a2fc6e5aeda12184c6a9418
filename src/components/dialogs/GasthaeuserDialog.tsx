@@ -15,7 +15,7 @@ import { formEnhancements, computedDeps, computedApplookupRefs } from '@/config/
 import { AttachmentsSection } from '@/components/AttachmentsSection';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
-import { IconCamera, IconChevronDown, IconCircleCheck, IconClipboard, IconCrosshair, IconFileText, IconLoader2, IconPhotoPlus, IconSparkles, IconUpload, IconX } from '@tabler/icons-react';
+import { IconAlertCircle, IconCamera, IconChevronDown, IconCircleCheck, IconClipboard, IconCrosshair, IconFileText, IconLoader2, IconPhotoPlus, IconSparkles, IconUpload, IconX } from '@tabler/icons-react';
 import { fileToDataUri, extractFromInput, extractPhotoMeta, reverseGeocode } from '@/lib/ai';
 import { GeoMapPicker } from '@/components/GeoMapPicker';
 
@@ -23,6 +23,9 @@ interface GasthaeuserDialogProps {
   open: boolean;
   onClose: () => void;
   onSubmit: (fields: Gasthaeuser['fields']) => Promise<void>;
+  /** SHAPE-TOLERANT: lookup fields accept the bare key (string) or the
+   *  LookupValue object; applookup fields the bare record id or the full
+   *  record URL — the dialog normalizes both. */
   defaultValues?: Gasthaeuser['fields'];
   /** Record id when editing — enables the attachments section. Omit on create. */
   recordId?: string;
@@ -33,17 +36,18 @@ interface GasthaeuserDialogProps {
 export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, recordId, enablePhotoScan = true, enablePhotoLocation = true }: GasthaeuserDialogProps) {
   const [fields, setFields] = useState<Partial<Gasthaeuser['fields']>>({});
   const [saving, setSaving] = useState(false);
+  const normalizedDefaults = defaultValues as Record<string, unknown> | undefined;
   // Dirty-tracking: in edit-mode the Speichern button is disabled until the
   // user actually changes something. JSON.stringify is good enough for our
   // fields (plain values + LookupValue objects + string arrays).
   const isDirty = useMemo(() => {
-    if (!defaultValues) return true;  // create-mode: always allow submit
+    if (!normalizedDefaults) return true;  // create-mode: always allow submit
     try {
-      return JSON.stringify(fields) !== JSON.stringify(defaultValues);
+      return JSON.stringify(fields) !== JSON.stringify(normalizedDefaults);
     } catch {
       return true;
     }
-  }, [fields, defaultValues]);
+  }, [fields, normalizedDefaults]);
   const [aiOpen, setAiOpen] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanSuccess, setScanSuccess] = useState(false);
@@ -93,13 +97,14 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
 
   useEffect(() => {
     if (open) {
-      setFields(applyDefaults((defaultValues ?? {}) as Record<string, unknown>, formEnhancements.defaults) as Partial<Gasthaeuser['fields']>);
+      setFields(applyDefaults(normalizedDefaults ?? {}, formEnhancements.defaults) as Partial<Gasthaeuser['fields']>);
       setPreview(null);
       setScanSuccess(false);
       setAiText('');
+      setSubmitError(null);
       setGeoFromPhoto(false);
     }
-  }, [open, defaultValues]);
+  }, [open, normalizedDefaults]);
   useEffect(() => {
     try { localStorage.setItem('ai-use-personal-info', String(usePersonalInfo)); } catch {}
   }, [usePersonalInfo]);
@@ -117,9 +122,16 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
     }
   }
 
+  // Submit errors surface IN the dialog (it is modal — a banner in the page
+  // body would be hidden behind it). A consumer onSubmit that THROWS (the
+  // documented "throw to prevent closing" validation pattern) lands here:
+  // the dialog stays open, nothing is saved, the message is visible.
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
+    setSubmitError(null);
     try {
       // Fill empty number slots from computed values; user-typed values always win.
       // CRITICAL: only backend-mapped keys may be backfilled. Virtual computeds
@@ -138,6 +150,8 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
       const clean = cleanFieldsForApi(merged, 'gasthaeuser');
       await onSubmit(clean as Gasthaeuser['fields']);
       onClose();
+    } catch (err) {
+      setSubmitError(err instanceof Error && err.message ? err.message : 'Speichern fehlgeschlagen.');
     } finally {
       setSaving(false);
     }
@@ -277,7 +291,7 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
         <Label htmlFor="name">Name des Gasthauses</Label>
         <Input
           id="name"
-          placeholder="z. B. Gasthof zur Post"
+          placeholder=""
           value={fields.name ?? ''}
           onChange={e => setFields(f => ({ ...f, name: e.target.value }))}
         />
@@ -288,7 +302,7 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
         <Label htmlFor="strasse">Straße</Label>
         <Input
           id="strasse"
-          placeholder="z. B. Hauptstraße"
+          placeholder=""
           value={fields.strasse ?? ''}
           onChange={e => setFields(f => ({ ...f, strasse: e.target.value }))}
         />
@@ -299,7 +313,7 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
         <Label htmlFor="hausnummer">Hausnummer</Label>
         <Input
           id="hausnummer"
-          placeholder="z. B. 42"
+          placeholder=""
           value={fields.hausnummer ?? ''}
           onChange={e => setFields(f => ({ ...f, hausnummer: e.target.value }))}
         />
@@ -310,7 +324,7 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
         <Label htmlFor="plz">Postleitzahl</Label>
         <Input
           id="plz"
-          placeholder="z. B. 12345"
+          placeholder=""
           value={fields.plz ?? ''}
           onChange={e => setFields(f => ({ ...f, plz: e.target.value }))}
         />
@@ -321,7 +335,7 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
         <Label htmlFor="ort">Ort</Label>
         <Input
           id="ort"
-          placeholder="z. B. Musterstadt"
+          placeholder=""
           value={fields.ort ?? ''}
           onChange={e => setFields(f => ({ ...f, ort: e.target.value }))}
         />
@@ -406,7 +420,7 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
         <Label htmlFor="bemerkungen_gasthaus">Bemerkungen</Label>
         <Textarea
           id="bemerkungen_gasthaus"
-          placeholder="Öffnungszeiten, Spezialitäten, Kapazität..."
+          placeholder=""
           value={fields.bemerkungen_gasthaus ?? ''}
           onChange={e => setFields(f => ({ ...f, bemerkungen_gasthaus: e.target.value }))}
           rows={3}
@@ -773,6 +787,12 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
               </div>
             )}
           </div>
+          {submitError && (
+            <div className="flex items-start gap-2 border-t border-destructive/20 bg-destructive/10 px-6 py-2.5 text-sm text-destructive" role="alert">
+              <IconAlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+              <span className="min-w-0 break-words">{submitError}</span>
+            </div>
+          )}
           <DialogFooter className="sticky bottom-0 border-t bg-background/95 backdrop-blur px-6 py-3 gap-2">
             <Button type="button" variant="outline" onClick={onClose}>Abbrechen</Button>
             <Button
