@@ -1,0 +1,7 @@
+- Mitglieder (mitglieder): vorname[string/text], nachname[string/text], email[string/email], telefon[string/tel], erfahrungslevel[lookup/radio], bemerkungen[string/textarea]
+- Gasthäuser (gasthaeuser): name[string/text], strasse[string/text], hausnummer[string/text], plz[string/text], ort[string/text], standort[geo], telefon_gasthaus[string/tel], webseite[string/url], bemerkungen_gasthaus[string/textarea]
+- Routen (routen): name[string/text], beschreibung[string/textarea], startpunkt[string/text], endpunkt[string/text], streckenlaenge[number], hoehenmeter[number], schwierigkeitsgrad[lookup/radio], gpx_datei[file], gasthaeuser[multipleapplookup/select], bemerkungen_route[string/textarea]
+  → gasthaeuser links to app_id 6a2fc6c778b4ddeb3249504d
+- Fahrten (fahrten): titel[string/text], datum_uhrzeit[date/datetimeminute], treffpunkt[string/text], treffpunkt_geo[geo], route[applookup/select], max_teilnehmer[number], teilnehmer[multipleapplookup/select], bemerkungen_fahrt[string/textarea]
+  → route links to app_id 6a2fc6c9258174eb594cca48
+  → teilnehmer links to app_id 6a2fc6bf5a17cb134fb071e5

@@ -1,0 +1,40 @@
+{
+  "MitgliederDialog.tsx": {
+    "vorname": "z. B. Max",
+    "nachname": "z. B. Mustermann",
+    "email": "max.mustermann@example.com",
+    "telefon": "z. B. +49 30 12345678",
+    "erfahrungslevel": "Wähle dein Niveau",
+    "bemerkungen": "Besonderheiten, Allergien, Wünsche..."
+  },
+  "GasthaeuserDialog.tsx": {
+    "name": "z. B. Gasthof zur Post",
+    "strasse": "z. B. Hauptstraße",
+    "hausnummer": "z. B. 42",
+    "plz": "z. B. 12345",
+    "ort": "z. B. Musterstadt",
+    "telefon_gasthaus": "z. B. +49 30 123456",
+    "webseite": "z. B. https://gastof-post.de",
+    "bemerkungen_gasthaus": "Öffnungszeiten, Spezialitäten, Kapazität..."
+  },
+  "RoutenDialog.tsx": {
+    "name": "z. B. Spreewald-Klassiker",
+    "beschreibung": "Route, Landschaft, Highlights...",
+    "startpunkt": "z. B. Bahnhof Lübben",
+    "endpunkt": "z. B. Schloss Lübbenau",
+    "streckenlaenge": "z. B. 42",
+    "hoehenmeter": "z. B. 120",
+    "schwierigkeitsgrad": "Wähle den Schwierigkeitsgrad",
+    "gasthaeuser": "Gasthäuser für Pausen wählen",
+    "bemerkungen_route": "Besonderheiten, Saisonalität, Tipps..."
+  },
+  "FahrtenDialog.tsx": {
+    "titel": "z. B. Sonntagstour Grunewald",
+    "datum_uhrzeit": "Wann startet die Fahrt?",
+    "treffpunkt": "z. B. S-Bahn Nikolassee",
+    "route": "Welche Route fahren wir?",
+    "max_teilnehmer": "z. B. 15",
+    "teilnehmer": "Wer nimmt teil?",
+    "bemerkungen_fahrt": "Besonderheiten, Ausrüstung, Treffpunkt-Details..."
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "forms": [
+    {
+      "entity": "mitglieder",
+      "app_id": "6a2fc6bf5a17cb134fb071e5",
+      "path": "/rest/apps/6a2fc6bf5a17cb134fb071e5/records",
+      "allowed_fields": [
+        "vorname",
+        "nachname",
+        "email",
+        "telefon",
+        "erfahrungslevel",
+        "bemerkungen"
+      ],
+      "pow": true,
+      "pow_difficulty": 50000,
+      "title": "Mitglieder — Formular"
+    },
+    {
+      "entity": "gasthaeuser",
+      "app_id": "6a2fc6c778b4ddeb3249504d",
+      "path": "/rest/apps/6a2fc6c778b4ddeb3249504d/records",
+      "allowed_fields": [
+        "name",
+        "strasse",
+        "hausnummer",
+        "plz",
+        "ort",
+        "standort",
+        "telefon_gasthaus",
+        "webseite",
+        "bemerkungen_gasthaus"
+      ],
+      "pow": true,
+      "pow_difficulty": 50000,
+      "title": "Gasthäuser — Formular"
+    },
+    {
+      "entity": "routen",
+      "app_id": "6a2fc6c9258174eb594cca48",
+      "path": "/rest/apps/6a2fc6c9258174eb594cca48/records",
+      "allowed_fields": [
+        "name",
+        "beschreibung",
+        "startpunkt",
+        "endpunkt",
+        "streckenlaenge",
+        "hoehenmeter",
+        "schwierigkeitsgrad",
+        "gasthaeuser",
+        "bemerkungen_route"
+      ],
+      "pow": true,
+      "pow_difficulty": 50000,
+      "title": "Routen — Formular"
+    },
+    {
+      "entity": "fahrten",
+      "app_id": "6a2fc6c9787a6f6c3edd0883",
+      "path": "/rest/apps/6a2fc6c9787a6f6c3edd0883/records",
+      "allowed_fields": [
+        "titel",
+        "datum_uhrzeit",
+        "treffpunkt",
+        "treffpunkt_geo",
+        "max_teilnehmer",
+        "teilnehmer",
+        "bemerkungen_fahrt"
+      ],
+      "pow": true,
+      "pow_difficulty": 50000,
+      "title": "Fahrten — Formular"
+    }
+  ]
+}
