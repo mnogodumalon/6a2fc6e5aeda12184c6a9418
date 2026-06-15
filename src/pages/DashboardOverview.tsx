@@ -9,7 +9,10 @@ import { AI_PHOTO_SCAN, AI_PHOTO_LOCATION } from '@/config/ai-features';
 import { undoToast } from '@/lib/polish';
 import { de } from 'date-fns/locale';
 import { format } from 'date-fns';
-import { useState, useMemo } from 'react';
+import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from 'react-leaflet';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import { useState, useMemo, useEffect } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -59,7 +62,7 @@ function levelColor(key: string | undefined) {
 }
 
 // ─── Tabs ─────────────────────────────────────────────────────────────────────
-type Tab = 'fahrten' | 'routen' | 'mitglieder' | 'gasthaeuser' | 'terminplaner';
+type Tab = 'fahrten' | 'routen' | 'mitglieder' | 'gasthaeuser' | 'terminplaner' | 'karte';
 
 export default function DashboardOverview() {
   const {
@@ -119,6 +122,22 @@ export default function DashboardOverview() {
     [sortedFahrten]
   );
 
+  // Gasthaus → Route-Namen Mapping für Karte
+  const gasthaeuserRouteMap = useMemo(() => {
+    const m = new Map<string, string[]>();
+    routen.forEach(route => {
+      if (route.fields.gasthaeuser) {
+        const id = extractRecordId(route.fields.gasthaeuser);
+        if (id) {
+          const existing = m.get(id) ?? [];
+          existing.push(route.fields.name ?? 'Route');
+          m.set(id, existing);
+        }
+      }
+    });
+    return m;
+  }, [routen]);
+
   // Calendar events for Terminplaner
   const calendarEvents = useMemo<CalendarEvent[]>(() => {
     const curNow = new Date();
@@ -145,6 +164,14 @@ export default function DashboardOverview() {
 
   // ─── KPIs ─────────────────────────────────────────────────────────────────
   const nextFahrt = upcomingFahrten[0];
+
+  // ─── Geo-gefilterte Listen für Karte ──────────────────────────────────────
+  const gasthaeuserWithCoords = gasthaeuser.filter(
+    g => g.fields.standort?.lat != null && g.fields.standort?.long != null
+  );
+  const fahrtenWithCoords = enrichedFahrten.filter(
+    f => f.fields.treffpunkt_geo?.lat != null && f.fields.treffpunkt_geo?.long != null
+  );
 
   // ─── Drag reschedule handler ───────────────────────────────────────────────
   function handleEventDrop(eventId: string, newStart: string) {
@@ -184,6 +211,7 @@ export default function DashboardOverview() {
     { id: 'mitglieder', label: 'Mitglieder', icon: <IconUsers size={16} className="shrink-0" />, count: mitglieder.length },
     { id: 'gasthaeuser', label: 'Gasthäuser', icon: <IconBuildingStore size={16} className="shrink-0" />, count: gasthaeuser.length },
     { id: 'terminplaner', label: 'Terminplaner', icon: <IconCalendar size={16} className="shrink-0" />, count: upcomingFahrten.length },
+    { id: 'karte', label: 'Karte', icon: <IconMapPin size={16} className="shrink-0" />, count: gasthaeuserWithCoords.length + fahrtenWithCoords.length },
   ];
 
   return (
@@ -292,6 +320,40 @@ export default function DashboardOverview() {
                 <IconPlus size={14} className="mr-1" />Erste Ausfahrt anlegen
               </Button>
             </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'karte' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <h2 className="text-lg font-semibold">Karte</h2>
+            <div className="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
+              <span className="flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded-full bg-amber-500 inline-block shrink-0" />
+                Gasthäuser ({gasthaeuserWithCoords.length})
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded-full bg-blue-500 inline-block shrink-0" />
+                Treffpunkte ({fahrtenWithCoords.length})
+              </span>
+            </div>
+          </div>
+          {gasthaeuserWithCoords.length === 0 && fahrtenWithCoords.length === 0 ? (
+            <div className="rounded-2xl border bg-muted/20 p-8 flex flex-col items-center justify-center gap-3 min-h-[220px]">
+              <IconMapPin size={48} className="text-muted-foreground" stroke={1.5} />
+              <p className="text-muted-foreground text-sm text-center max-w-xs">
+                Keine GPS-Koordinaten hinterlegt. Füge Standorte bei Gasthäusern oder Treffpunkte bei Ausfahrten hinzu.
+              </p>
+            </div>
+          ) : (
+            <RoutenKarte
+              gasthaeuserWithCoords={gasthaeuserWithCoords}
+              fahrtenWithCoords={fahrtenWithCoords}
+              gasthaeuserRouteMap={gasthaeuserRouteMap}
+              onGasthausClick={(g) => gasthaeuserOverlay.replace(g)}
+              onFahrtClick={(f) => fahrtenOverlay.replace(f)}
+            />
           )}
         </div>
       )}
@@ -952,6 +1014,110 @@ function GasthausCard({
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+// ─── Fit bounds helper ────────────────────────────────────────────────────────
+function FitBoundsOnLoad({ bounds }: { bounds: [number, number][] }) {
+  const map = useMap();
+  useEffect(() => {
+    if (bounds.length === 1) {
+      map.setView(bounds[0], 12);
+    } else if (bounds.length > 1) {
+      map.fitBounds(L.latLngBounds(bounds.map(b => L.latLng(b[0], b[1]))), { padding: [50, 50] });
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
+}
+
+// ─── Routen Karte ─────────────────────────────────────────────────────────────
+function RoutenKarte({
+  gasthaeuserWithCoords,
+  fahrtenWithCoords,
+  gasthaeuserRouteMap,
+  onGasthausClick,
+  onFahrtClick,
+}: {
+  gasthaeuserWithCoords: import('@/types/app').Gasthaeuser[];
+  fahrtenWithCoords: EnrichedFahrten[];
+  gasthaeuserRouteMap: Map<string, string[]>;
+  onGasthausClick: (g: import('@/types/app').Gasthaeuser) => void;
+  onFahrtClick: (f: EnrichedFahrten) => void;
+}) {
+  const allCoords: [number, number][] = [
+    ...gasthaeuserWithCoords.map(g => [g.fields.standort!.lat, g.fields.standort!.long] as [number, number]),
+    ...fahrtenWithCoords.map(f => [f.fields.treffpunkt_geo!.lat, f.fields.treffpunkt_geo!.long] as [number, number]),
+  ];
+
+  const defaultCenter: [number, number] = allCoords.length > 0
+    ? [
+        allCoords.reduce((s, c) => s + c[0], 0) / allCoords.length,
+        allCoords.reduce((s, c) => s + c[1], 0) / allCoords.length,
+      ]
+    : [51.1657, 10.4515];
+
+  return (
+    <div className="rounded-2xl overflow-hidden border" style={{ height: 480 }}>
+      <MapContainer
+        center={defaultCenter}
+        zoom={allCoords.length > 1 ? 8 : 12}
+        style={{ height: '100%', width: '100%' }}
+        scrollWheelZoom
+      >
+        <TileLayer
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        />
+        {allCoords.length > 1 && <FitBoundsOnLoad bounds={allCoords} />}
+
+        {/* Gasthäuser */}
+        {gasthaeuserWithCoords.map(g => {
+          const routeNames = gasthaeuserRouteMap.get(g.record_id);
+          return (
+            <CircleMarker
+              key={g.record_id}
+              center={[g.fields.standort!.lat, g.fields.standort!.long]}
+              radius={11}
+              pathOptions={{ color: '#b45309', fillColor: '#f59e0b', fillOpacity: 0.9, weight: 2 }}
+              eventHandlers={{ click: () => onGasthausClick(g) }}
+            >
+              <Popup>
+                <div style={{ minWidth: 140 }}>
+                  <strong style={{ fontSize: 13 }}>{g.fields.name ?? 'Gasthaus'}</strong>
+                  {g.fields.ort && <div style={{ fontSize: 11, color: '#666', marginTop: 2 }}>{[g.fields.strasse, g.fields.hausnummer, g.fields.ort].filter(Boolean).join(' ')}</div>}
+                  {routeNames && routeNames.length > 0 && (
+                    <div style={{ fontSize: 11, marginTop: 6 }}>
+                      <span style={{ color: '#888' }}>Routen: </span>
+                      {routeNames.join(', ')}
+                    </div>
+                  )}
+                </div>
+              </Popup>
+            </CircleMarker>
+          );
+        })}
+
+        {/* Fahrten Treffpunkte */}
+        {fahrtenWithCoords.map(f => (
+          <CircleMarker
+            key={f.record_id}
+            center={[f.fields.treffpunkt_geo!.lat, f.fields.treffpunkt_geo!.long]}
+            radius={9}
+            pathOptions={{ color: '#1d4ed8', fillColor: '#3b82f6', fillOpacity: 0.85, weight: 2 }}
+            eventHandlers={{ click: () => onFahrtClick(f) }}
+          >
+            <Popup>
+              <div style={{ minWidth: 140 }}>
+                <strong style={{ fontSize: 13 }}>{f.fields.titel ?? 'Ausfahrt'}</strong>
+                {f.fields.treffpunkt && <div style={{ fontSize: 11, color: '#666', marginTop: 2 }}>{f.fields.treffpunkt}</div>}
+                {f.fields.datum_uhrzeit && <div style={{ fontSize: 11, color: '#888', marginTop: 2 }}>{f.fields.datum_uhrzeit.replace('T', ' ').slice(0, 16)}</div>}
+              </div>
+            </Popup>
+          </CircleMarker>
+        ))}
+      </MapContainer>
     </div>
   );
 }
