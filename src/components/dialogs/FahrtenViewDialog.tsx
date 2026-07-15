@@ -11,6 +11,7 @@ import { APP_IDS } from '@/types/app';
 import { AttachmentsSection } from '@/components/AttachmentsSection';
 import { IconPencil, IconChevronDown } from '@tabler/icons-react';
 import { GeoMapPicker } from '@/components/GeoMapPicker';
+import { MapRouteLinks } from '@/components/widgets/MapWidget';
 import { format, parseISO } from 'date-fns';
 import { de } from 'date-fns/locale';
 
@@ -83,7 +84,10 @@ export function FahrtenViewDialog({ open, onClose, record, onEdit, routenList, m
                 readOnly
               />
             )}
-            <button type="button" className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors" onClick={() => setShowCoords(v => !v)}>
+            {record.fields.treffpunkt_geo?.lat != null && record.fields.treffpunkt_geo?.long != null && (
+              <MapRouteLinks lat={record.fields.treffpunkt_geo.lat} long={record.fields.treffpunkt_geo.long} className="mt-1" />
+            )}
+            <button type="button" className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 py-1 max-sm:py-2 transition-colors" onClick={() => setShowCoords(v => !v)}>
               {showCoords ? 'Koordinaten verbergen' : 'Koordinaten anzeigen'}
               <IconChevronDown className={`h-3 w-3 transition-transform ${showCoords ? "rotate-180" : ""}`} />
             </button>

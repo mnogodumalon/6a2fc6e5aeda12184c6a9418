@@ -124,21 +124,23 @@ export default function PublicFormMitglieder() {
 
         <form onSubmit={handleSubmit} className="space-y-5 bg-card rounded-xl border border-border p-6 shadow-md">
           <div className="space-y-2">
-            <Label htmlFor="vorname">Vorname</Label>
+            <Label htmlFor="vorname">Vorname *</Label>
             <Input
               id="vorname"
               placeholder=""
               value={fields.vorname ?? ''}
               onChange={e => setFields(f => ({ ...f, vorname: e.target.value }))}
+              required
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="nachname">Nachname</Label>
+            <Label htmlFor="nachname">Nachname *</Label>
             <Input
               id="nachname"
               placeholder=""
               value={fields.nachname ?? ''}
               onChange={e => setFields(f => ({ ...f, nachname: e.target.value }))}
+              required
             />
           </div>
           <div className="space-y-2">
@@ -167,7 +169,7 @@ export default function PublicFormMitglieder() {
                 role="radio"
                 aria-checked={lookupKey(fields.erfahrungslevel) === 'einsteiger'}
                 onClick={() => setFields(f => ({ ...f, erfahrungslevel: (lookupKey(f.erfahrungslevel) === 'einsteiger' ? undefined : 'einsteiger') as any }))}
-                className={`inline-flex items-center rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
+                className={`inline-flex items-center justify-center min-h-9 max-sm:min-h-11 max-sm:px-4 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
                   lookupKey(fields.erfahrungslevel) === 'einsteiger'
                     ? 'bg-foreground text-background border-foreground'
                     : 'bg-background text-foreground border-input hover:bg-accent'
@@ -180,7 +182,7 @@ export default function PublicFormMitglieder() {
                 role="radio"
                 aria-checked={lookupKey(fields.erfahrungslevel) === 'fortgeschritten'}
                 onClick={() => setFields(f => ({ ...f, erfahrungslevel: (lookupKey(f.erfahrungslevel) === 'fortgeschritten' ? undefined : 'fortgeschritten') as any }))}
-                className={`inline-flex items-center rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
+                className={`inline-flex items-center justify-center min-h-9 max-sm:min-h-11 max-sm:px-4 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
                   lookupKey(fields.erfahrungslevel) === 'fortgeschritten'
                     ? 'bg-foreground text-background border-foreground'
                     : 'bg-background text-foreground border-input hover:bg-accent'
@@ -193,7 +195,7 @@ export default function PublicFormMitglieder() {
                 role="radio"
                 aria-checked={lookupKey(fields.erfahrungslevel) === 'erfahren'}
                 onClick={() => setFields(f => ({ ...f, erfahrungslevel: (lookupKey(f.erfahrungslevel) === 'erfahren' ? undefined : 'erfahren') as any }))}
-                className={`inline-flex items-center rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
+                className={`inline-flex items-center justify-center min-h-9 max-sm:min-h-11 max-sm:px-4 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
                   lookupKey(fields.erfahrungslevel) === 'erfahren'
                     ? 'bg-foreground text-background border-foreground'
                     : 'bg-background text-foreground border-input hover:bg-accent'
@@ -206,7 +208,7 @@ export default function PublicFormMitglieder() {
                 role="radio"
                 aria-checked={lookupKey(fields.erfahrungslevel) === 'profi'}
                 onClick={() => setFields(f => ({ ...f, erfahrungslevel: (lookupKey(f.erfahrungslevel) === 'profi' ? undefined : 'profi') as any }))}
-                className={`inline-flex items-center rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
+                className={`inline-flex items-center justify-center min-h-9 max-sm:min-h-11 max-sm:px-4 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
                   lookupKey(fields.erfahrungslevel) === 'profi'
                     ? 'bg-foreground text-background border-foreground'
                     : 'bg-background text-foreground border-input hover:bg-accent'

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import type { Fahrten, Mitglieder, Gasthaeuser, Routen } from '@/types/app';
+import type { Routen, Mitglieder, Gasthaeuser, Fahrten } from '@/types/app';
 import { LivingAppsService } from '@/services/livingAppsService';
 
 /** Dashboard data + the OPTIMISTIC-WRITE API.
@@ -13,26 +13,26 @@ import { LivingAppsService } from '@/services/livingAppsService';
  *  There is no other mechanism (no `__optimistic`, no `mutate`).
  */
 export function useDashboardData() {
-  const [fahrten, setFahrten] = useState<Fahrten[]>([]);
+  const [routen, setRouten] = useState<Routen[]>([]);
   const [mitglieder, setMitglieder] = useState<Mitglieder[]>([]);
   const [gasthaeuser, setGasthaeuser] = useState<Gasthaeuser[]>([]);
-  const [routen, setRouten] = useState<Routen[]>([]);
+  const [fahrten, setFahrten] = useState<Fahrten[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
 
   const fetchAll = useCallback(async () => {
     setError(null);
     try {
-      const [fahrtenData, mitgliederData, gasthaeuserData, routenData] = await Promise.all([
-        LivingAppsService.getFahrten(),
+      const [routenData, mitgliederData, gasthaeuserData, fahrtenData] = await Promise.all([
+        LivingAppsService.getRouten(),
         LivingAppsService.getMitglieder(),
         LivingAppsService.getGasthaeuser(),
-        LivingAppsService.getRouten(),
+        LivingAppsService.getFahrten(),
       ]);
-      setFahrten(fahrtenData);
+      setRouten(routenData);
       setMitglieder(mitgliederData);
       setGasthaeuser(gasthaeuserData);
-      setRouten(routenData);
+      setFahrten(fahrtenData);
     } catch (err) {
       setError(err instanceof Error ? err : new Error('Fehler beim Laden der Daten'));
     } finally {
@@ -46,16 +46,16 @@ export function useDashboardData() {
   useEffect(() => {
     async function silentRefresh() {
       try {
-        const [fahrtenData, mitgliederData, gasthaeuserData, routenData] = await Promise.all([
-          LivingAppsService.getFahrten(),
+        const [routenData, mitgliederData, gasthaeuserData, fahrtenData] = await Promise.all([
+          LivingAppsService.getRouten(),
           LivingAppsService.getMitglieder(),
           LivingAppsService.getGasthaeuser(),
-          LivingAppsService.getRouten(),
+          LivingAppsService.getFahrten(),
         ]);
-        setFahrten(fahrtenData);
+        setRouten(routenData);
         setMitglieder(mitgliederData);
         setGasthaeuser(gasthaeuserData);
-        setRouten(routenData);
+        setFahrten(fahrtenData);
       } catch {
         // silently ignore — stale data is better than no data
       }
@@ -64,6 +64,12 @@ export function useDashboardData() {
     window.addEventListener('dashboard-refresh', handleRefresh);
     return () => window.removeEventListener('dashboard-refresh', handleRefresh);
   }, []);
+
+  const routenMap = useMemo(() => {
+    const m = new Map<string, Routen>();
+    routen.forEach(r => m.set(r.record_id, r));
+    return m;
+  }, [routen]);
 
   const mitgliederMap = useMemo(() => {
     const m = new Map<string, Mitglieder>();
@@ -77,11 +83,5 @@ export function useDashboardData() {
     return m;
   }, [gasthaeuser]);
 
-  const routenMap = useMemo(() => {
-    const m = new Map<string, Routen>();
-    routen.forEach(r => m.set(r.record_id, r));
-    return m;
-  }, [routen]);
-
-  return { fahrten, setFahrten, mitglieder, setMitglieder, gasthaeuser, setGasthaeuser, routen, setRouten, loading, error, fetchAll, mitgliederMap, gasthaeuserMap, routenMap };
+  return { routen, setRouten, mitglieder, setMitglieder, gasthaeuser, setGasthaeuser, fahrten, setFahrten, loading, error, fetchAll, routenMap, mitgliederMap, gasthaeuserMap };
 }

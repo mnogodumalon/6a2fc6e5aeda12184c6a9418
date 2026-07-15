@@ -10,6 +10,7 @@ import { APP_IDS } from '@/types/app';
 import { AttachmentsSection } from '@/components/AttachmentsSection';
 import { IconPencil, IconChevronDown } from '@tabler/icons-react';
 import { GeoMapPicker } from '@/components/GeoMapPicker';
+import { MapRouteLinks } from '@/components/widgets/MapWidget';
 
 interface GasthaeuserViewDialogProps {
   open: boolean;
@@ -69,7 +70,10 @@ export function GasthaeuserViewDialog({ open, onClose, record, onEdit }: Gasthae
                 readOnly
               />
             )}
-            <button type="button" className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors" onClick={() => setShowCoords(v => !v)}>
+            {record.fields.standort?.lat != null && record.fields.standort?.long != null && (
+              <MapRouteLinks lat={record.fields.standort.lat} long={record.fields.standort.long} className="mt-1" />
+            )}
+            <button type="button" className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 py-1 max-sm:py-2 transition-colors" onClick={() => setShowCoords(v => !v)}>
               {showCoords ? 'Koordinaten verbergen' : 'Koordinaten anzeigen'}
               <IconChevronDown className={`h-3 w-3 transition-transform ${showCoords ? "rotate-180" : ""}`} />
             </button>

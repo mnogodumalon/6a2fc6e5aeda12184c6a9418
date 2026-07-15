@@ -1,5 +1,9 @@
+import { ensureUploadableImage } from "@/lib/ai";
+
 const AGENT_ENDPOINT = "https://my.living-apps.de/actions-agent";
 const APPGROUP_ID = "6a2fc6e5aeda12184c6a9418";
+// UI language of this generated app — the agent answers in this language.
+const LANG = "de";
 
 export interface InputSchemaProperty {
   type: string;
@@ -26,6 +30,23 @@ export interface ActionMetadata {
   description?: string;
 }
 
+export interface ActionVersionMeta {
+  v: number;
+  ts: string;
+  origin: string;
+  summary: string;
+  revert_of?: number;
+}
+
+export interface ActionVersion extends ActionVersionMeta {
+  code: string;
+}
+
+export interface ActionHistory {
+  current: number;
+  versions: ActionVersion[];
+}
+
 export interface Action {
   identifier: string;
   title: string;
@@ -34,6 +55,23 @@ export interface Action {
   app_name: string;
   value: string;
   metadata: ActionMetadata | null;
+  current_version: number;
+  versions: ActionVersionMeta[];
+}
+
+export interface FixResultEvent {
+  appId: string;
+  action: string;
+  success: boolean;
+  error: string | null;
+}
+
+export interface ActionCodeChangedEvent {
+  appId: string;
+  action: string;
+  version: number;
+  summary: string;
+  origin: string;
 }
 
 export interface FileAttachment {
@@ -66,6 +104,9 @@ export async function fetchActionsAndFiles(): Promise<{ actions: Action[]; files
         app_name: app.app_name,
         value: action.value || "",
         metadata: action.metadata ?? null,
+        // Defaults keep the UI working against a backend without versioning
+        current_version: action.current_version ?? 0,
+        versions: action.versions ?? [],
       });
     }
     for (const file of app.files || []) {
@@ -89,6 +130,9 @@ export async function executeAction(
   actionIdentifier: string,
   inputs?: Record<string, unknown>,
   files?: File[],
+  // Test-run of a historical version (code from the history param);
+  // omitted → the active version runs, exactly as before
+  version?: number,
 ): Promise<{ stdout: string | null; error: string | null }> {
   let resp: Response;
 
@@ -96,9 +140,11 @@ export async function executeAction(
     const formData = new FormData();
     formData.append("app_id", appId);
     formData.append("action_identifier", actionIdentifier);
+    if (version != null) formData.append("version", String(version));
     if (inputs) formData.append("inputs", JSON.stringify(inputs));
     if (files) {
-      for (const file of files) formData.append("files", file);
+      // HEIC/HEIF → JPEG before upload (iPhone photos; server 500s on HEIC).
+      for (const file of files) formData.append("files", await ensureUploadableImage(file));
     }
     resp = await fetch(`${AGENT_ENDPOINT}/execute`, {
       method: "POST",
@@ -110,7 +156,8 @@ export async function executeAction(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
-      body: JSON.stringify({ app_id: appId, action_identifier: actionIdentifier }),
+      // JSON.stringify drops the key when version is undefined
+      body: JSON.stringify({ app_id: appId, action_identifier: actionIdentifier, version }),
     });
   }
 
@@ -156,6 +203,46 @@ export async function deleteAppAttachment(
   }
 }
 
+export async function fetchActionHistory(
+  appId: string,
+  actionIdentifier: string,
+): Promise<ActionHistory> {
+  const resp = await fetch(
+    `${AGENT_ENDPOINT}/actions/apps/${appId}/${actionIdentifier}/history`,
+    { credentials: "include" },
+  );
+  if (!resp.ok) return { current: 0, versions: [] };
+  const data = await resp.json();
+  return { current: data.current ?? 0, versions: data.versions ?? [] };
+}
+
+export async function revertAction(
+  appId: string,
+  actionIdentifier: string,
+  to: number,
+  expectedCurrent?: number,
+): Promise<{ ok: boolean; current: number | null; version: ActionVersion | null; error: string | null }> {
+  try {
+    const resp = await fetch(
+      `${AGENT_ENDPOINT}/actions/apps/${appId}/${actionIdentifier}/revert`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ to, expected_current: expectedCurrent ?? null }),
+      },
+    );
+    if (!resp.ok) {
+      const data = await resp.json().catch(() => null);
+      return { ok: false, current: null, version: null, error: data?.detail || `HTTP ${resp.status}` };
+    }
+    const data = await resp.json();
+    return { ok: true, current: data.current ?? null, version: data.version ?? null, error: null };
+  } catch (err) {
+    return { ok: false, current: null, version: null, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export async function downloadFile(url: string, filename: string): Promise<void> {
   const resp = await fetch(url, { credentials: "include" });
   const blob = await resp.blob();
@@ -171,10 +258,51 @@ function parseDataUri(uri: string): { mimeType: string; data: string } | null {
   return m ? { mimeType: m[1], data: m[2] } : null;
 }
 
+async function readAgentStream(
+  resp: Response,
+  onEvent: (event: Record<string, unknown>) => void,
+): Promise<void> {
+  const reader = resp.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop()!;
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      try {
+        onEvent(JSON.parse(line));
+      } catch {
+        // skip malformed lines
+      }
+    }
+  }
+
+  // Process any remaining buffer
+  if (buffer.trim()) {
+    try {
+      onEvent(JSON.parse(buffer));
+    } catch {
+      // skip
+    }
+  }
+}
+
 export async function agentChat(
-  messages: Array<{ role: string; content: string; image?: string }>,
+  messages: Array<{ role: string; content: string; image?: string; imageName?: string }>,
   threadId: string,
   onContent: (delta: string) => void,
+  onFixResult?: (result: FixResultEvent) => void,
+  opts?: {
+    // Set while the chat is docked to an action's code view — the agent
+    // resolves "the code" / "this action" to it.
+    activeAction?: { app_id: string; identifier: string };
+    onCodeChanged?: (event: ActionCodeChangedEvent) => void;
+  },
 ): Promise<void> {
   const resp = await fetch(`${AGENT_ENDPOINT}/copilotkit/agents/execute`, {
     method: "POST",
@@ -184,13 +312,20 @@ export async function agentChat(
       name: "klar-agent",
       threadId,
       state: {},
-      properties: { appgroup_id: APPGROUP_ID },
+      properties: {
+        appgroup_id: APPGROUP_ID,
+        lang: LANG,
+        // JSON.stringify drops the key when undefined
+        active_action: opts?.activeAction,
+      },
       messages: messages.map((m) => {
         const parsed = m.image ? parseDataUri(m.image) : null;
         const content = parsed
           ? [
               { type: "text", text: m.content },
-              { type: "binary", mimeType: parsed.mimeType, data: parsed.data },
+              // name: the original filename — the agent stages the upload
+              // under it (JSON.stringify drops the key when undefined).
+              { type: "binary", mimeType: parsed.mimeType, data: parsed.data, name: m.imageName },
             ]
           : m.content;
         return {
@@ -209,38 +344,64 @@ export async function agentChat(
     throw new Error(`Agent API ${resp.status}: ${text.slice(0, 200)}`);
   }
 
-  const reader = resp.body!.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop()!;
-    for (const line of lines) {
-      if (!line.trim()) continue;
-      try {
-        const event = JSON.parse(line);
-        if (event.type === "TextMessageContent") {
-          onContent(event.content);
-        }
-      } catch {
-        // skip malformed lines
-      }
+  await readAgentStream(resp, (event) => {
+    if (event.type === "TextMessageContent") {
+      onContent(event.content as string);
+    } else if (event.type === "FixResult" && onFixResult) {
+      onFixResult(event as unknown as FixResultEvent);
+    } else if (event.type === "ActionCodeChanged" && opts?.onCodeChanged) {
+      opts.onCodeChanged(event as unknown as ActionCodeChangedEvent);
     }
+  });
+}
+
+export async function fixAction(
+  ctx: {
+    appId: string;
+    actionIdentifier: string;
+    threadId: string;
+    error: string;
+    stdout?: string;
+    inputs?: Record<string, unknown>;
+    files?: File[];
+  },
+  onContent: (content: string) => void,
+  onCodeChanged?: (event: ActionCodeChangedEvent) => void,
+): Promise<FixResultEvent | null> {
+  const formData = new FormData();
+  formData.append("app_id", ctx.appId);
+  formData.append("action_identifier", ctx.actionIdentifier);
+  formData.append("thread_id", ctx.threadId);
+  formData.append("appgroup_id", APPGROUP_ID);
+  formData.append("lang", LANG);
+  formData.append("error", ctx.error);
+  if (ctx.stdout) formData.append("stdout", ctx.stdout);
+  if (ctx.inputs) formData.append("inputs", JSON.stringify(ctx.inputs));
+  if (ctx.files) {
+    // HEIC/HEIF → JPEG before upload (iPhone photos; server 500s on HEIC).
+    for (const file of ctx.files) formData.append("files", await ensureUploadableImage(file));
   }
 
-  // Process any remaining buffer
-  if (buffer.trim()) {
-    try {
-      const event = JSON.parse(buffer);
-      if (event.type === "TextMessageContent") {
-        onContent(event.content);
-      }
-    } catch {
-      // skip
-    }
+  const resp = await fetch(`${AGENT_ENDPOINT}/agents/fix`, {
+    method: "POST",
+    credentials: "include",
+    body: formData,
+  });
+
+  if (!resp.ok) {
+    const text = await resp.text();
+    throw new Error(`Agent API ${resp.status}: ${text.slice(0, 200)}`);
   }
+
+  let fixResult: FixResultEvent | null = null;
+  await readAgentStream(resp, (event) => {
+    if (event.type === "TextMessageContent") {
+      onContent(event.content as string);
+    } else if (event.type === "FixResult") {
+      fixResult = event as unknown as FixResultEvent;
+    } else if (event.type === "ActionCodeChanged" && onCodeChanged) {
+      onCodeChanged(event as unknown as ActionCodeChangedEvent);
+    }
+  });
+  return fixResult;
 }

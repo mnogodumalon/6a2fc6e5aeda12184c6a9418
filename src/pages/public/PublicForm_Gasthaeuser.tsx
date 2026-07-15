@@ -5,6 +5,8 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { IconChevronDown, IconCrosshair, IconLoader2 } from '@tabler/icons-react';
 import { GeoMapPicker } from '@/components/GeoMapPicker';
+import { AddressAutocomplete } from '@/components/AddressAutocomplete';
+import { ensureUploadableImage } from '@/lib/ai';
 
 // Empty PROXY_BASE → relative URLs (dashboard and form-proxy share the domain).
 const PROXY_BASE = '';
@@ -158,12 +160,13 @@ export default function PublicFormGasthaeuser() {
 
         <form onSubmit={handleSubmit} className="space-y-5 bg-card rounded-xl border border-border p-6 shadow-md">
           <div className="space-y-2">
-            <Label htmlFor="name">Name des Gasthauses</Label>
+            <Label htmlFor="name">Name des Gasthauses *</Label>
             <Input
               id="name"
               placeholder=""
               value={fields.name ?? ''}
               onChange={e => setFields(f => ({ ...f, name: e.target.value }))}
+              required
             />
           </div>
           <div className="space-y-2">
@@ -205,10 +208,14 @@ export default function PublicFormGasthaeuser() {
           <div className="space-y-2">
             <Label htmlFor="standort">Standort auf der Karte</Label>
             <div className="space-y-3">
-              <Button type="button" variant="outline" className="w-full" disabled={locating} onClick={() => geoLocate("standort")}>
+              <Button type="button" variant="outline" className="w-full max-sm:h-11" disabled={locating} onClick={() => geoLocate("standort")}>
                 {locating ? <IconLoader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <IconCrosshair className="h-4 w-4 mr-1.5" />}
                 Aktuellen Standort verwenden
               </Button>
+              <AddressAutocomplete
+                placeholder="Adresse suchen und auswählen…"
+                onSelect={r => setFields(f => ({ ...f, standort: { lat: r.lat, long: r.long, info: r.label } as any }))}
+              />
               {geoFromPhoto && fields.standort && (
                 <p className="text-xs text-primary italic">Standort aus Foto übernommen</p>
               )}
@@ -224,7 +231,7 @@ export default function PublicFormGasthaeuser() {
                   onChange={(lat, lng) => handleMapMove("standort", lat, lng)}
                 />
               )}
-              <button type="button" className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors" onClick={() => setShowCoords(v => !v)}>
+              <button type="button" className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 py-1 max-sm:py-2 transition-colors" onClick={() => setShowCoords(v => !v)}>
                 {showCoords ? 'Koordinaten verbergen' : 'Koordinaten anzeigen'}
                 <IconChevronDown className={`h-3 w-3 transition-transform ${showCoords ? "rotate-180" : ""}`} />
               </button>

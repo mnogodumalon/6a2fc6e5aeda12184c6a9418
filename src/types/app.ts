@@ -21,19 +21,21 @@ export interface AttachmentInput {
   active?: boolean;
 }
 
-export interface Fahrten {
+export interface Routen {
   record_id: string;
   createdat: string;
   updatedat: string | null;
   fields: {
-    titel?: string;
-    datum_uhrzeit?: string; // Format: YYYY-MM-DD oder ISO String
-    treffpunkt?: string;
-    treffpunkt_geo?: GeoLocation; // { lat, long, info }
-    route?: string; // applookup -> URL zu 'Routen' Record
-    max_teilnehmer?: number;
-    teilnehmer?: string;
-    bemerkungen_fahrt?: string;
+    name?: string;
+    beschreibung?: string;
+    startpunkt?: string;
+    endpunkt?: string;
+    streckenlaenge?: number;
+    hoehenmeter?: number;
+    schwierigkeitsgrad?: LookupValue;
+    gpx_datei?: string;
+    gasthaeuser?: string;
+    bemerkungen_route?: string;
   };
 }
 
@@ -68,51 +70,51 @@ export interface Gasthaeuser {
   };
 }
 
-export interface Routen {
+export interface Fahrten {
   record_id: string;
   createdat: string;
   updatedat: string | null;
   fields: {
-    name?: string;
-    beschreibung?: string;
-    startpunkt?: string;
-    endpunkt?: string;
-    streckenlaenge?: number;
-    hoehenmeter?: number;
-    schwierigkeitsgrad?: LookupValue;
-    gpx_datei?: string;
-    gasthaeuser?: string;
-    bemerkungen_route?: string;
+    titel?: string;
+    datum_uhrzeit?: string; // Format: YYYY-MM-DD oder ISO String
+    treffpunkt?: string;
+    treffpunkt_geo?: GeoLocation; // { lat, long, info }
+    route?: string; // applookup -> URL zu 'Routen' Record
+    max_teilnehmer?: number;
+    teilnehmer?: string;
+    bemerkungen_fahrt?: string;
   };
 }
 
 export const APP_IDS = {
-  FAHRTEN: '6a2fc6c9787a6f6c3edd0883',
+  ROUTEN: '6a2fc6c9258174eb594cca48',
   MITGLIEDER: '6a2fc6bf5a17cb134fb071e5',
   GASTHAEUSER: '6a2fc6c778b4ddeb3249504d',
-  ROUTEN: '6a2fc6c9258174eb594cca48',
+  FAHRTEN: '6a2fc6c9787a6f6c3edd0883',
 } as const;
 
 
 export const LOOKUP_OPTIONS: Record<string, Record<string, {key: string, label: string}[]>> = {
-  'mitglieder': {
-    erfahrungslevel: [{ key: "einsteiger", label: "Einsteiger" }, { key: "fortgeschritten", label: "Fortgeschritten" }, { key: "erfahren", label: "Erfahren" }, { key: "profi", label: "Profi" }],
-  },
   'routen': {
     schwierigkeitsgrad: [{ key: "leicht", label: "Leicht" }, { key: "mittel", label: "Mittel" }, { key: "schwer", label: "Schwer" }, { key: "sehr_schwer", label: "Sehr schwer" }],
+  },
+  'mitglieder': {
+    erfahrungslevel: [{ key: "einsteiger", label: "Einsteiger" }, { key: "fortgeschritten", label: "Fortgeschritten" }, { key: "erfahren", label: "Erfahren" }, { key: "profi", label: "Profi" }],
   },
 };
 
 export const FIELD_TYPES: Record<string, Record<string, string>> = {
-  'fahrten': {
-    'titel': 'string/text',
-    'datum_uhrzeit': 'date/datetimeminute',
-    'treffpunkt': 'string/text',
-    'treffpunkt_geo': 'geo',
-    'route': 'applookup/select',
-    'max_teilnehmer': 'number',
-    'teilnehmer': 'multipleapplookup/select',
-    'bemerkungen_fahrt': 'string/textarea',
+  'routen': {
+    'name': 'string/text',
+    'beschreibung': 'string/textarea',
+    'startpunkt': 'string/text',
+    'endpunkt': 'string/text',
+    'streckenlaenge': 'number',
+    'hoehenmeter': 'number',
+    'schwierigkeitsgrad': 'lookup/radio',
+    'gpx_datei': 'file',
+    'gasthaeuser': 'multipleapplookup/select',
+    'bemerkungen_route': 'string/textarea',
   },
   'mitglieder': {
     'vorname': 'string/text',
@@ -133,18 +135,19 @@ export const FIELD_TYPES: Record<string, Record<string, string>> = {
     'webseite': 'string/url',
     'bemerkungen_gasthaus': 'string/textarea',
   },
-  'routen': {
-    'name': 'string/text',
-    'beschreibung': 'string/textarea',
-    'startpunkt': 'string/text',
-    'endpunkt': 'string/text',
-    'streckenlaenge': 'number',
-    'hoehenmeter': 'number',
-    'schwierigkeitsgrad': 'lookup/radio',
-    'gpx_datei': 'file',
-    'gasthaeuser': 'multipleapplookup/select',
-    'bemerkungen_route': 'string/textarea',
+  'fahrten': {
+    'titel': 'string/text',
+    'datum_uhrzeit': 'date/datetimeminute',
+    'treffpunkt': 'string/text',
+    'treffpunkt_geo': 'geo',
+    'route': 'applookup/select',
+    'max_teilnehmer': 'number',
+    'teilnehmer': 'multipleapplookup/select',
+    'bemerkungen_fahrt': 'string/textarea',
   },
+};
+
+export const HUB_TOPOLOGY: Record<string, { field: string; entity: string }[]> = {
 };
 
 type StripLookup<T> = {
@@ -154,7 +157,7 @@ type StripLookup<T> = {
 };
 
 // Helper Types for creating new records (lookup fields as plain strings for API)
-export type CreateFahrten = StripLookup<Fahrten['fields']>;
+export type CreateRouten = StripLookup<Routen['fields']>;
 export type CreateMitglieder = StripLookup<Mitglieder['fields']>;
 export type CreateGasthaeuser = StripLookup<Gasthaeuser['fields']>;
-export type CreateRouten = StripLookup<Routen['fields']>;
+export type CreateFahrten = StripLookup<Fahrten['fields']>;

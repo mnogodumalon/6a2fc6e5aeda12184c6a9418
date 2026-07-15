@@ -124,12 +124,13 @@ export default function PublicFormRouten() {
 
         <form onSubmit={handleSubmit} className="space-y-5 bg-card rounded-xl border border-border p-6 shadow-md">
           <div className="space-y-2">
-            <Label htmlFor="name">Routenname</Label>
+            <Label htmlFor="name">Routenname *</Label>
             <Input
               id="name"
               placeholder=""
               value={fields.name ?? ''}
               onChange={e => setFields(f => ({ ...f, name: e.target.value }))}
+              required
             />
           </div>
           <div className="space-y-2">
@@ -192,7 +193,7 @@ export default function PublicFormRouten() {
                 role="radio"
                 aria-checked={lookupKey(fields.schwierigkeitsgrad) === 'leicht'}
                 onClick={() => setFields(f => ({ ...f, schwierigkeitsgrad: (lookupKey(f.schwierigkeitsgrad) === 'leicht' ? undefined : 'leicht') as any }))}
-                className={`inline-flex items-center rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
+                className={`inline-flex items-center justify-center min-h-9 max-sm:min-h-11 max-sm:px-4 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
                   lookupKey(fields.schwierigkeitsgrad) === 'leicht'
                     ? 'bg-foreground text-background border-foreground'
                     : 'bg-background text-foreground border-input hover:bg-accent'
@@ -205,7 +206,7 @@ export default function PublicFormRouten() {
                 role="radio"
                 aria-checked={lookupKey(fields.schwierigkeitsgrad) === 'mittel'}
                 onClick={() => setFields(f => ({ ...f, schwierigkeitsgrad: (lookupKey(f.schwierigkeitsgrad) === 'mittel' ? undefined : 'mittel') as any }))}
-                className={`inline-flex items-center rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
+                className={`inline-flex items-center justify-center min-h-9 max-sm:min-h-11 max-sm:px-4 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
                   lookupKey(fields.schwierigkeitsgrad) === 'mittel'
                     ? 'bg-foreground text-background border-foreground'
                     : 'bg-background text-foreground border-input hover:bg-accent'
@@ -218,7 +219,7 @@ export default function PublicFormRouten() {
                 role="radio"
                 aria-checked={lookupKey(fields.schwierigkeitsgrad) === 'schwer'}
                 onClick={() => setFields(f => ({ ...f, schwierigkeitsgrad: (lookupKey(f.schwierigkeitsgrad) === 'schwer' ? undefined : 'schwer') as any }))}
-                className={`inline-flex items-center rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
+                className={`inline-flex items-center justify-center min-h-9 max-sm:min-h-11 max-sm:px-4 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
                   lookupKey(fields.schwierigkeitsgrad) === 'schwer'
                     ? 'bg-foreground text-background border-foreground'
                     : 'bg-background text-foreground border-input hover:bg-accent'
@@ -231,7 +232,7 @@ export default function PublicFormRouten() {
                 role="radio"
                 aria-checked={lookupKey(fields.schwierigkeitsgrad) === 'sehr_schwer'}
                 onClick={() => setFields(f => ({ ...f, schwierigkeitsgrad: (lookupKey(f.schwierigkeitsgrad) === 'sehr_schwer' ? undefined : 'sehr_schwer') as any }))}
-                className={`inline-flex items-center rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
+                className={`inline-flex items-center justify-center min-h-9 max-sm:min-h-11 max-sm:px-4 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
                   lookupKey(fields.schwierigkeitsgrad) === 'sehr_schwer'
                     ? 'bg-foreground text-background border-foreground'
                     : 'bg-background text-foreground border-input hover:bg-accent'

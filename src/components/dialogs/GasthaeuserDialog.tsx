@@ -16,8 +16,9 @@ import { AttachmentsSection } from '@/components/AttachmentsSection';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { IconAlertCircle, IconCamera, IconChevronDown, IconCircleCheck, IconClipboard, IconCrosshair, IconFileText, IconLoader2, IconPhotoPlus, IconSparkles, IconUpload, IconX } from '@tabler/icons-react';
-import { fileToDataUri, extractFromInput, extractPhotoMeta, reverseGeocode } from '@/lib/ai';
+import { fileToDataUri, extractFromInput, extractPhotoMeta, reverseGeocode, reverseGeocodeDetailed, geocodeAddress } from '@/lib/ai';
 import { GeoMapPicker } from '@/components/GeoMapPicker';
+import { AddressAutocomplete } from '@/components/AddressAutocomplete';
 
 interface GasthaeuserDialogProps {
   open: boolean;
@@ -48,6 +49,12 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
       return true;
     }
   }, [fields, normalizedDefaults]);
+  const [showErrors, setShowErrors] = useState(false);
+  const REQUIRED_FIELDS = ['name'] as const;
+  const missingRequired = REQUIRED_FIELDS.filter(k => {
+    const v = (fields as Record<string, unknown>)[k];
+    return v == null || v === '' || (Array.isArray(v) && v.length === 0);
+  });
   const [aiOpen, setAiOpen] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanSuccess, setScanSuccess] = useState(false);
@@ -130,6 +137,10 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (missingRequired.length > 0) {
+      setShowErrors(true);
+      return;
+    }
     setSaving(true);
     setSubmitError(null);
     try {
@@ -161,28 +172,86 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
   const [showCoords, setShowCoords] = useState(false);
   const [geoFromPhoto, setGeoFromPhoto] = useState(false);
   const geoDebounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // This entity has a real ADDRESS BLOCK (≥2 components), so a geo pick also
+  // fills the separate address fields. The generator resolved which field is
+  // which: {"road": "strasse", "houseNumber": "hausnummer", "postcode": "plz", "city": "ort"}. The marker is the source of truth, so a
+  // move OVERWRITES these fields (info always; components when Nominatim returns them).
+  const ADDRESS_FIELD_MAP: Record<string, string | undefined> = {"road": "strasse", "houseNumber": "hausnummer", "postcode": "plz", "city": "ort"};
+  async function applyGeoAddress(fieldKey: string, lat: number, lng: number) {
+    const addr = await reverseGeocodeDetailed(lat, lng);
+    setFields(f => {
+      const next: any = { ...f, [fieldKey]: { ...((f as any)[fieldKey] ?? {}), lat, long: lng, info: addr.display } };
+      if (ADDRESS_FIELD_MAP.road && addr.road) next[ADDRESS_FIELD_MAP.road] = addr.road;
+      if (ADDRESS_FIELD_MAP.houseNumber && addr.houseNumber) next[ADDRESS_FIELD_MAP.houseNumber] = addr.houseNumber;
+      if (ADDRESS_FIELD_MAP.postcode && addr.postcode) next[ADDRESS_FIELD_MAP.postcode] = addr.postcode;
+      if (ADDRESS_FIELD_MAP.city && addr.city) next[ADDRESS_FIELD_MAP.city] = addr.city;
+      return next;
+    });
+  }
+
+  // FORWARD direction (mirror of applyGeoAddress): typing the address fields
+  // moves the geo point. The address-component inputs call onAddressFieldChange
+  // (instead of plain setFields), which writes the field AND debounce-geocodes
+  // the assembled address via Photon. The map below shows the result, draggable.
+  const FORWARD_GEO_KEY = 'standort';
+  const fwdGeoDebounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const fwdGeoAbortRef = useRef<AbortController | null>(null);
+  // The point a forward geocode just wrote — so the picker's programmatic
+  // recenter (its moveend → handleMapMove) is recognised as an ECHO and does NOT
+  // reverse-geocode back over the address the user is typing. A real drag differs.
+  const suppressReverseEchoRef = useRef<{ lat: number; long: number } | null>(null);
+  function buildAddrQuery(f: any): string {
+    const v = (c?: string) => (c ? String((f as any)[c] ?? '').trim() : '');
+    const road = v(ADDRESS_FIELD_MAP.road);
+    const house = v(ADDRESS_FIELD_MAP.houseNumber);
+    const postcode = v(ADDRESS_FIELD_MAP.postcode);
+    const city = v(ADDRESS_FIELD_MAP.city);
+    // Need ≥2 of the STRONG components (road/postcode/city) — a lone token would
+    // resolve to the wrong place. A house number alone never qualifies.
+    if ([road, postcode, city].filter(Boolean).length < 2) return '';
+    const street = [road, house].filter(Boolean).join(' ');
+    return [street, postcode, city].filter(Boolean).join(', ');
+  }
+  function scheduleForwardGeocode(q: string) {
+    clearTimeout(fwdGeoDebounceRef.current);
+    if (!q) return;
+    fwdGeoDebounceRef.current = setTimeout(async () => {
+      fwdGeoAbortRef.current?.abort();
+      const ac = new AbortController();
+      fwdGeoAbortRef.current = ac;
+      const hit = await geocodeAddress(q, ac.signal);
+      if (!hit) return;
+      suppressReverseEchoRef.current = { lat: hit.lat, long: hit.long };
+      setFields(f => ({ ...f, [FORWARD_GEO_KEY]: { ...((f as any)[FORWARD_GEO_KEY] ?? {}), lat: hit.lat, long: hit.long, info: hit.label } }));
+    }, 600);
+  }
+  function onAddressFieldChange(key: string, value: string) {
+    setFields(f => ({ ...f, [key]: value }));
+    scheduleForwardGeocode(buildAddrQuery({ ...fields, [key]: value }));
+  }
   async function geoLocate(fieldKey: string) {
     if (!navigator.geolocation) return;
     setLocating(true);
     navigator.geolocation.getCurrentPosition(async (pos) => {
       const { latitude, longitude } = pos.coords;
-      let info = '';
-      try {
-        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`);
-        const data = await res.json();
-        info = data.display_name ?? '';
-      } catch {}
-      setFields(f => ({ ...f, [fieldKey]: { lat: latitude, long: longitude, info } as any }));
+      await applyGeoAddress(fieldKey, latitude, longitude);
       setGeoFromPhoto(false);
       setLocating(false);
     }, () => { setLocating(false); });
   }
   function handleMapMove(fieldKey: string, lat: number, lng: number) {
     setFields(f => ({ ...f, [fieldKey]: { ...((f as any)[fieldKey] ?? {}), lat, long: lng } }));
+    // Skip the reverse round-trip when this move is the ECHO of a forward geocode
+    // (the picker recentred itself) — otherwise it would overwrite the address the
+    // user just typed. A genuine user DRAG lands away from the echoed point.
+    const echo = suppressReverseEchoRef.current;
+    if (echo && Math.abs(echo.lat - lat) < 2e-4 && Math.abs(echo.long - lng) < 2e-4) {
+      suppressReverseEchoRef.current = null;
+      return;
+    }
     clearTimeout(geoDebounceRef.current);
     geoDebounceRef.current = setTimeout(async () => {
-      const info = await reverseGeocode(lat, lng);
-      setFields(f => ({ ...f, [fieldKey]: { ...((f as any)[fieldKey] ?? {}), info } }));
+      await applyGeoAddress(fieldKey, lat, lng);
     }, 600);
   }
 
@@ -288,13 +357,17 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
   const fieldBlocks: Record<string, React.ReactNode> = {
     'name': (
       <div key="name" className="space-y-1.5">
-        <Label htmlFor="name">Name des Gasthauses</Label>
+        <Label htmlFor="name">Name des Gasthauses <span className="text-destructive" aria-hidden="true">*</span></Label>
         <Input
           id="name"
           placeholder=""
           value={fields.name ?? ''}
           onChange={e => setFields(f => ({ ...f, name: e.target.value }))}
+          required
         />
+        {showErrors && !fields.name && (
+          <p className="text-xs text-destructive mt-1">Pflichtfeld</p>
+        )}
       </div>
     ),
     'strasse': (
@@ -304,7 +377,7 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
           id="strasse"
           placeholder=""
           value={fields.strasse ?? ''}
-          onChange={e => setFields(f => ({ ...f, strasse: e.target.value }))}
+          onChange={e => onAddressFieldChange("strasse", e.target.value)}
         />
       </div>
     ),
@@ -315,7 +388,7 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
           id="hausnummer"
           placeholder=""
           value={fields.hausnummer ?? ''}
-          onChange={e => setFields(f => ({ ...f, hausnummer: e.target.value }))}
+          onChange={e => onAddressFieldChange("hausnummer", e.target.value)}
         />
       </div>
     ),
@@ -326,7 +399,7 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
           id="plz"
           placeholder=""
           value={fields.plz ?? ''}
-          onChange={e => setFields(f => ({ ...f, plz: e.target.value }))}
+          onChange={e => onAddressFieldChange("plz", e.target.value)}
         />
       </div>
     ),
@@ -337,7 +410,7 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
           id="ort"
           placeholder=""
           value={fields.ort ?? ''}
-          onChange={e => setFields(f => ({ ...f, ort: e.target.value }))}
+          onChange={e => onAddressFieldChange("ort", e.target.value)}
         />
       </div>
     ),
@@ -345,10 +418,14 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
       <div key="standort" className="space-y-1.5">
         <Label htmlFor="standort">Standort auf der Karte</Label>
         <div className="space-y-3">
-          <Button type="button" variant="outline" className="w-full" disabled={locating} onClick={() => geoLocate("standort")}>
+          <Button type="button" variant="outline" className="w-full max-sm:h-11" disabled={locating} onClick={() => geoLocate("standort")}>
             {locating ? <IconLoader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <IconCrosshair className="h-4 w-4 mr-1.5" />}
             Aktuellen Standort verwenden
           </Button>
+          <AddressAutocomplete
+            placeholder="Adresse suchen und auswählen…"
+            onSelect={r => setFields(f => ({ ...f, standort: { lat: r.lat, long: r.long, info: r.label } as any }))}
+          />
           {geoFromPhoto && fields.standort && (
             <p className="text-xs text-primary italic">Standort aus Foto übernommen</p>
           )}
@@ -364,7 +441,7 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
               onChange={(lat, lng) => handleMapMove("standort", lat, lng)}
             />
           )}
-          <button type="button" className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors" onClick={() => setShowCoords(v => !v)}>
+          <button type="button" className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 py-1 max-sm:py-2 transition-colors" onClick={() => setShowCoords(v => !v)}>
             {showCoords ? 'Koordinaten verbergen' : 'Koordinaten anzeigen'}
             <IconChevronDown className={`h-3 w-3 transition-transform ${showCoords ? "rotate-180" : ""}`} />
           </button>
@@ -504,7 +581,7 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
   return (
     <>
     <Dialog open={open} onOpenChange={v => !v && onClose()}>
-      <DialogContent className="max-w-lg max-h-[92vh] flex flex-col overflow-hidden p-0 gap-0">
+      <DialogContent className="max-w-lg max-h-[92vh] flex flex-col overflow-hidden p-0 gap-0 max-sm:[&>button]:size-10 max-sm:[&>button]:grid max-sm:[&>button]:place-items-center max-sm:[&>button]:rounded-full max-sm:[&>button]:border max-sm:[&>button]:border-input max-sm:[&>button]:bg-background max-sm:[&>button]:opacity-100 max-sm:[&>button>svg]:size-5">
         <DialogHeader className="px-6 pt-5 pb-3 border-b flex flex-row items-center gap-3 space-y-0">
           <DialogTitle className="flex-1 truncate text-left">{DIALOG_INTENT}</DialogTitle>
           {enablePhotoScan && (
@@ -513,7 +590,7 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
               onClick={() => setAiOpen(o => !o)}
               aria-expanded={aiOpen}
               aria-controls="ai-fill-panel"
-              className={`shrink-0 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-all mr-7 shadow-sm ${
+              className={`shrink-0 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 max-sm:py-2.5 max-sm:px-4 text-xs font-semibold transition-all mr-7 max-sm:mr-12 shadow-sm ${
                 aiOpen
                   ? 'bg-primary text-primary-foreground ring-2 ring-primary/30'
                   : 'bg-primary/10 text-primary border border-primary/30 hover:bg-primary/15 hover:border-primary/50'
@@ -695,7 +772,7 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="flex flex-1 flex-col min-h-0 min-w-0">
+        <form onSubmit={handleSubmit} className="flex flex-1 flex-col min-h-0 min-w-0 max-sm:[&_input]:h-11">
           <div className="flex-1 overflow-y-auto overflow-x-hidden px-6 py-4 space-y-4 min-w-0">
             {(() => {
               const renderField = (k: string) => {
@@ -781,6 +858,12 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
                 })()}
               </div>
             )}
+            {showErrors && missingRequired.length > 0 && (
+              <p className="text-xs text-destructive flex items-center gap-1.5" role="alert">
+                <IconAlertCircle className="h-3.5 w-3.5 shrink-0" />
+                Bitte fülle die markierten Pflichtfelder aus.
+              </p>
+            )}
             {recordId && (
               <div className="pt-2 border-t border-border">
                 <AttachmentsSection appId={APP_IDS.GASTHAEUSER} recordId={recordId} />
@@ -793,11 +876,12 @@ export function GasthaeuserDialog({ open, onClose, onSubmit, defaultValues, reco
               <span className="min-w-0 break-words">{submitError}</span>
             </div>
           )}
-          <DialogFooter className="sticky bottom-0 border-t bg-background/95 backdrop-blur px-6 py-3 gap-2">
-            <Button type="button" variant="outline" onClick={onClose}>Abbrechen</Button>
+          <DialogFooter className="sticky bottom-0 border-t bg-background/95 backdrop-blur px-6 py-3 gap-2 max-sm:flex-row">
+            <Button type="button" variant="outline" onClick={onClose} className="max-sm:h-12 max-sm:flex-1 max-sm:text-base">Abbrechen</Button>
             <Button
               type="submit"
-              disabled={saving || !isDirty}
+              className="max-sm:h-12 max-sm:flex-1 max-sm:text-base"
+              disabled={saving || !isDirty || (showErrors && missingRequired.length > 0)}
             >
               {saving ? 'Speichern...' : defaultValues ? 'Speichern' : 'Erstellen'}
             </Button>

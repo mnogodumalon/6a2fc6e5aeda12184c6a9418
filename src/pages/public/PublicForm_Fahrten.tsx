@@ -6,6 +6,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { DatePicker } from '@/components/DatePicker';
 import { IconChevronDown, IconCrosshair, IconLoader2 } from '@tabler/icons-react';
 import { GeoMapPicker } from '@/components/GeoMapPicker';
+import { AddressAutocomplete } from '@/components/AddressAutocomplete';
+import { ensureUploadableImage } from '@/lib/ai';
 
 // Empty PROXY_BASE → relative URLs (dashboard and form-proxy share the domain).
 const PROXY_BASE = '';
@@ -159,22 +161,24 @@ export default function PublicFormFahrten() {
 
         <form onSubmit={handleSubmit} className="space-y-5 bg-card rounded-xl border border-border p-6 shadow-md">
           <div className="space-y-2">
-            <Label htmlFor="titel">Titel der Ausfahrt</Label>
+            <Label htmlFor="titel">Titel der Ausfahrt *</Label>
             <Input
               id="titel"
               placeholder=""
               value={fields.titel ?? ''}
               onChange={e => setFields(f => ({ ...f, titel: e.target.value }))}
+              required
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="datum_uhrzeit">Datum und Uhrzeit</Label>
+            <Label htmlFor="datum_uhrzeit">Datum und Uhrzeit *</Label>
             <DatePicker
               id="datum_uhrzeit"
               placeholder=""
               mode="datetime"
               value={fields.datum_uhrzeit ?? null}
               onChange={v => setFields(f => ({ ...f, datum_uhrzeit: v ?? undefined }))}
+              required
             />
           </div>
           <div className="space-y-2">
@@ -189,10 +193,14 @@ export default function PublicFormFahrten() {
           <div className="space-y-2">
             <Label htmlFor="treffpunkt_geo">Treffpunkt auf der Karte</Label>
             <div className="space-y-3">
-              <Button type="button" variant="outline" className="w-full" disabled={locating} onClick={() => geoLocate("treffpunkt_geo")}>
+              <Button type="button" variant="outline" className="w-full max-sm:h-11" disabled={locating} onClick={() => geoLocate("treffpunkt_geo")}>
                 {locating ? <IconLoader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <IconCrosshair className="h-4 w-4 mr-1.5" />}
                 Aktuellen Standort verwenden
               </Button>
+              <AddressAutocomplete
+                placeholder="Adresse suchen und auswählen…"
+                onSelect={r => setFields(f => ({ ...f, treffpunkt_geo: { lat: r.lat, long: r.long, info: r.label } as any }))}
+              />
               {geoFromPhoto && fields.treffpunkt_geo && (
                 <p className="text-xs text-primary italic">Standort aus Foto übernommen</p>
               )}
@@ -208,7 +216,7 @@ export default function PublicFormFahrten() {
                   onChange={(lat, lng) => handleMapMove("treffpunkt_geo", lat, lng)}
                 />
               )}
-              <button type="button" className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors" onClick={() => setShowCoords(v => !v)}>
+              <button type="button" className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 py-1 max-sm:py-2 transition-colors" onClick={() => setShowCoords(v => !v)}>
                 {showCoords ? 'Koordinaten verbergen' : 'Koordinaten anzeigen'}
                 <IconChevronDown className={`h-3 w-3 transition-transform ${showCoords ? "rotate-180" : ""}`} />
               </button>
