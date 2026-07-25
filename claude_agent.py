@@ -7,14 +7,6 @@ import os
 _t0 = time.time()
 _LOG_LEVEL = os.getenv("LOG_LEVEL", "warn").lower()
 
-def _actor_fields(parent_tool_use_id: str | None) -> dict:
-    """Build actor/parent_id pair used to distinguish main-agent from sub-agent frames."""
-    return {
-        "actor": "subagent" if parent_tool_use_id else "main",
-        "parent_id": parent_tool_use_id,
-    }
-
-
 async def _on_post_tool_use(input_data: dict, tool_use_id: str | None = None, context: dict | None = None) -> dict:
     """Log tool results after execution (only at debug level)."""
     if _LOG_LEVEL == "debug":
@@ -23,48 +15,11 @@ async def _on_post_tool_use(input_data: dict, tool_use_id: str | None = None, co
             response = input_data.get("tool_response", "")
             output = str(response)[:4000] if response else ""
             elapsed = round(time.time() - _t0, 1)
-            parent = input_data.get("parent_tool_use_id") or input_data.get("agent_id")
-            print(json.dumps({"type": "tool_result", "tool": tool, "output": output, "t": elapsed, **_actor_fields(parent)}), flush=True)
+            print(json.dumps({"type": "tool_result", "tool": tool, "output": output, "t": elapsed}), flush=True)
         except Exception as e:
             elapsed = round(time.time() - _t0, 1)
             print(json.dumps({"type": "tool_result", "tool": input_data.get("tool_name", "?"), "output": f"[hook error: {e}]", "t": elapsed}), flush=True)
     return {"continue_": True}
-
-
-# Files the main agent must NOT read — they belong exclusively to the form-polish sub-agent.
-# Defense-in-depth alongside the form_polish AgentDefinition: even with the prompt
-# moved inline, .placeholder-tasks.json still lives on disk as the sub-agent's
-# trigger/task-list. If the main agent reads it, it decides the instructions
-# apply to itself and duplicates the form-polish edits. Discriminator: sub-agent
-# tool_use_data has a non-empty `agent_id` string; main-agent's is absent or empty.
-_SUBAGENT_ONLY_FILES = (".placeholder-tasks.json",)
-
-async def _block_subagent_files_for_main_agent(input_data: dict, tool_use_id: str | None = None, context: dict | None = None) -> dict:
-    """Deny main-agent Read on files reserved for the form-polish sub-agent."""
-    file_path = input_data.get("tool_input", {}).get("file_path", "") or ""
-    if not any(marker in file_path for marker in _SUBAGENT_ONLY_FILES):
-        return {}
-
-    agent_id = input_data.get("agent_id")
-    parent_tool_use_id = input_data.get("parent_tool_use_id")
-    is_subagent = bool(
-        (isinstance(agent_id, str) and agent_id)
-        or (isinstance(parent_tool_use_id, str) and parent_tool_use_id)
-    )
-    if is_subagent:
-        return {}
-
-    return {
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": (
-                "Diese Datei gehört dem Form-Polish Sub-Agent. "
-                "Du hast ihn bereits dispatched — gehe direkt zu Step 1 (Dashboard) "
-                "und bearbeite KEINE Form-Dateien (Dialoge, form-enhancements/*.ts, Reports)."
-            ),
-        }
-    }
 
 # Environment-specific configuration
 LA_API_URL = os.getenv("LA_API_URL", "https://my.living-apps.de/rest")
@@ -148,26 +103,14 @@ from '@/services/livingAppsService'. Do NOT build custom API calls or service fu
 - NEVER use Bash for file operations — use Read/Write/Edit tools only.
 - Rules of Hooks: ALL hooks MUST be BEFORE any early returns (loading/error).
 - IMPORT HYGIENE: Only import what you use.
-- NEVER use the pre-generated {Entity}Dialog components inside the intent UI. \
-They are the generic CRUD modals (every field, photo-scan, etc.) and break the wizard flow. \
-Each step must have its own inline UI tailored to that step's task — show only the fields relevant \
-for the user's current decision, use the most ergonomic input method (date-range picker, tile-style \
-multi-select with prices, live total card, search-as-you-type). Call LivingAppsService.create<X>Entry() \
-directly on submit with correctly formatted fields. See .claude/skills/intent-ui/SKILL.md section \
-"NEVER use the pre-generated {Entity}Dialog inside an intent UI" for examples.
+- ALWAYS reuse pre-generated {Entity}Dialog from '@/components/dialogs/{Entity}Dialog' for record creation/editing.
 - TOUCH-FRIENDLY: NEVER hide buttons behind hover.
-- MANDATORY FIRST STEP: Before writing any code, Read `.claude/skills/intent-ui/SKILL.md` \
-in full. It is the authoritative source for design patterns AND critical API write rules \
-(lookup keys, applookup URLs, multipleapplookup arrays). Skipping it produces wrong code.
+- Follow .claude/skills/intent-ui/SKILL.md for design patterns.
 - Do NOT run npm run build — the orchestrator handles that.
 - Do NOT touch any other files — only create the file you were given.
 - DEEP-LINKING: Use useSearchParams to read ?step= parameter. Initialize the wizard step from the URL \
 param so the dashboard can link directly to specific steps (e.g., ?eventId=xxx&step=2 skips to step 2). \
 When the user navigates between steps, update the URL params to keep them in sync.
-- NAVIGATION OUT: Never link the user from an intent UI to a CRUD subpage \
-(`#/buchungen`, `#/kunden`, `#/katzen`, …). Allowed link targets are ONLY: `#/` (dashboard) \
-or `#/intents/<other-slug>` (follow-up intent). On success, offer "Neue Buchung anlegen" \
-(reset wizard) and "Zurück zum Dashboard" — not "Zur Buchungsübersicht".
 
 CRITICAL API RULE — lookup fields when writing:
 When READING, lookups are objects: { key: 'x', label: 'X' }.
@@ -175,295 +118,9 @@ When WRITING (create/update via LivingAppsService), send ONLY the plain key stri
   ❌ status: { key: 'eingeladen', label: 'Eingeladen' }  → 400 error
   ✅ status: 'eingeladen'                                 → works
 For multiplelookup, send string array: ['a', 'b'], NOT [{key,label}, ...].
-
-CRITICAL API RULE — multipleapplookup fields when writing:
-The API expects null or an ARRAY of full record URLs (string[]). NEVER join, stringify,
-or send a single URL where a list is expected.
-  ✅ extras: ids.map(id => createRecordUrl(APP_IDS.X, id))   // string[]
-  ✅ extras: urls.length > 0 ? urls : undefined
-  ❌ extras: urls.join(',')                → 422 "type none or list expected, not str"
-  ❌ extras: createRecordUrl(APP_IDS.X, oneId)   // singular URL when list expected
-  ❌ extras: JSON.stringify(urls)
-Rule: if the form-state is a Set<id> or id[], map to URLs first, then pass the ARRAY directly.
 """
 
-FORM_POLISH_PROMPT = """\
-# Form-Polish Sub-Agent — Aufgabenbeschreibung
-
-Du läufst im Sandbox-Build parallel zum Hauptagent. Der Hauptagent baut das
-Dashboard, du polierst die Formulare.
-
-Read `.placeholder-tasks.json` im Projekt-Root und befolge die folgenden Schritte
-für jede Entity im `tasks`-Array.
-
----
-
-## SCHRITT 0 — Analyse pro Entity (VOR jedem Write, laut denken)
-
-Schreibe für jede Entity 3–6 Sätze deutsche Analyse, beginnend mit
-"Analyse <Entity>:". Inhalt:
-
-- welche Number-Felder es gibt (Kandidaten für computed)
-- welche Lookup-/Applookup-Felder es gibt (Kandidaten für defaults + applookup())
-- welche Felder wirken berechenbar — z. B.
-  - "menge × preis_pro_einheit"
-  - "arbeitsstunden × stundensatz" (über applookup auf den Mitarbeiter)
-  - "tage × tagespreis" → `dateDiff(anreise, abreise, days) * applookup(zimmer, tagespreis)`
-  - "stunden × stundensatz" → `dateDiff(start, ende, hours) * applookup(mitarbeiter, stundensatz)`
-  - "summe + nebenkosten"
-
-**PFLICHT-CHECK bei zwei Datumsfeldern als Paar** (anreise/abreise, von/bis,
-start/ende, eingang/ausgang, ankunft/abreise).
-
-`a`, `b`, `c` sind UNABHÄNGIGE computed-Einträge — jeder bekommt seine eigene
-Zeile in `computed: { … }`. NIEMALS zusammenfassen, nie weglassen weil "der
-dateDiff steckt ja schon in der Gesamtkosten-Formel". Beispiel für eine
-Aufenthalts-Entity am Ende dieses Blocks zeigt alle drei gleichzeitig.
-
-### a) PFLICHT — Dauer-Berechnung (immer setzen, auch ohne Preis)
-
-Zwei mögliche Varianten — beide ggf. PARALLEL setzen, NICHT entweder/oder:
-
-**a.1) Wenn ein echtes Number-Feld für die Dauer existiert** (key/label enthält
-`naechte|nights|dauer|tage|days|anzahl_naechte|anzahl_tage|anzahl_stunden`):
-setze computed direkt auf diesen ECHTEN Key. Beispiel mit Feld `anzahl_naechte`:
-
-```
-'anzahl_naechte': 'dateDiff(checkin_datum, checkout_datum, days)'
-```
-
-Damit füllt sich der existierende Input automatisch — User sieht die Dauer
-DIREKT im richtigen Eingabefeld und kann notfalls überschreiben.
-
-**a.2) ZUSÄTZLICH (immer) — Virtueller Dauer-Key** für die Aggregat-Anzeige
-unten im Dialog. Key beginnt mit `_` und kommt NICHT in `fields` vor.
-**Schreibe Umlaute direkt im Key** (JS/TS/Vite unterstützen Unicode-Identifier
-nativ — `'_aufenthalt_dauer_nächte'` statt `'_aufenthalt_dauer_naechte'`).
-Der Label im Dialog wird aus dem Key abgeleitet, daher landen ASCII-Codings
-wie `ae`/`oe`/`ue` wörtlich in der UI ("Naechte" statt "Nächte"). Wert:
-gleicher dateDiff wie in (a.1):
-
-```
-'_aufenthalt_dauer_nächte': 'dateDiff(aufenthalt_ankunft, aufenthalt_abreise, days)'
-```
-
-Wenn KEIN echtes Dauer-Feld in (a.1) existiert, ist nur (a.2) Pflicht.
-Wenn ein echtes Dauer-Feld existiert, sind BEIDE Pflicht — sie zeigen den
-gleichen Wert an zwei Stellen (Input + Aggregat). Das ist gewollte
-Redundanz: das Aggregat erinnert den User auch dann an die Dauer, wenn er
-den Input bereits manuell überschrieben hat.
-
-### b) Wenn die Entity ZUSÄTZLICH einen applookup auf eine "preis"-/"satz"-Spalte hat
-
-(tagespreis, stundensatz, kosten_pro_tag), ist `dateDiff(from, to, unit) * applookup(...)`
-fast immer die richtige computed-Formel für ein Gesamtkosten-Feld. Das ist ein
-SEPARATER Eintrag — der virtuelle Dauer-Key aus (a) bleibt zusätzlich bestehen.
-
-### c) AUFENTHALTS-ENTITY-HEURISTIK (überstimmt Punkt b bei Namens-Match)
-
-Wenn der ENTITY-Name eines dieser Wörter enthält (case-insensitive) —
-`aufenthalt`, `buchung`, `reservierung`, `booking`, `stay`, `mietzeit`,
-`vermietung`, `kursteilnahme`, `teilnahme`, `anmeldung` — UND ein Datumspaar
-vorhanden ist UND ein Gesamtkosten-/Preis-Number-Feld existiert (key/label
-enthält "gesamt", "kosten", "preis", "summe", "betrag") UND ein applookup auf
-irgendein numerisches Preis-/Kosten-Feld existiert (Spalte muss NICHT
-"tagespreis" heißen — `preis`, `kosten`, `betrag`, `gebuehr` reichen) → setze
-IMMER:
-
-```
-'gesamtkosten_key': 'dateDiff(from, to, days) * applookup(lookup_key, preis_key)'
-```
-
-Begründung: Bei Aufenthalten/Buchungen ist die User-Erwartung IMMER Tage × Preis
-— auch wenn die Preis-Spalte semantisch mehrdeutig ist (Einzelpreis vs.
-Tagespreis). Lieber falsch multiplizieren als leere Berechnung. Der User
-korrigiert das Ergebnis im Number-Input manuell, falls nötig (clearing →
-restore computed).
-
-Schwache Begründungen wie "Leistungen optional", "Preis ist Einzelpreis" oder
-"nicht eindeutig" sind bei Aufenthalts-Entities VERBOTEN — die Formel wird
-trotzdem gesetzt.
-
-### VOLLSTÄNDIGES BEISPIEL für eine Buchungs-Entity mit echtem `anzahl_naechte`-Feld
-
-```ts
-computed: {
-  // (a.1) Echtes Anzahl-Nächte-Feld — füllt den Input automatisch
-  'anzahl_naechte':
-    'dateDiff(checkin_datum, checkout_datum, days)',
-  // (a.2) Virtueller Dauer-Key — Aggregat-Hinweis unten im Dialog
-  // (Umlaut DIREKT im Key — kein `naechte`, sondern `nächte`)
-  '_buchung_dauer_nächte':
-    'dateDiff(checkin_datum, checkout_datum, days)',
-  // (c) Gesamtpreis — Tage × Tagespreis (über applookup auf Zimmer)
-  'gesamtpreis':
-    'dateDiff(checkin_datum, checkout_datum, days) * applookup(zimmer, preis_pro_nacht)',
-}
-```
-
-Wenn keine echtes Dauer-Feld existiert (z. B. Aufenthalt ohne `anzahl_naechte`),
-entfällt nur (a.1) — (a.2) und (c) bleiben Pflicht.
-
-Alle drei Einträge sind unabhängig — der dateDiff in (c) ersetzt NICHT (a.1)/(a.2).
-
-### Abschluss der Analyse
-
-Liste am Ende: welche computed-Formeln du daraus planst — ODER warum du keine
-setzt (z. B. "reine Stammdaten, nichts berechenbar"). Erst NACH dieser Analyse
-mit Edits/Writes fortfahren. Ohne diese Analyse gilt die Entity als nicht
-bearbeitet.
-
----
-
-## AUFGABE 1 — Placeholders (für jedes Feld in `fields`)
-
-**WICHTIG: Du editierst KEINE Dialog-Dateien.** Du schreibst EINE einzige
-JSON-Datei mit deinen Placeholder-Vorschlägen; ein Node-Skript trägt sie nach
-deinem Lauf deterministisch in die Dialoge ein. Das ist schneller (1× Write
-statt 30× Edit) und robuster (keine Patch-Fehler durch TSX-Quote-Escaping).
-
-1. Für JEDES Feld in den `tasks[*].fields` einen kurzen, hilfreichen deutschen
-   Placeholder erfinden. Nutze `entity`, `entity_context`, `label` und ggf.
-   `target_entity` / `options` aus dem Feld-Objekt für Domain-Kontext. Max
-   4 Wörter (Textarea darf länger sein), kein Punkt am Ende, NIE das Label
-   wiederholen. Pflicht: applookup-Felder (Combobox) und date-Felder
-   (DatePicker) NIEMALS überspringen — sonst sehen User leere Slots.
-
-   Beispiele:
-   - input "Buchungsnummer" → `"z. B. BU-2026-001"`
-   - applookup mit target_entity "Mitarbeiter" → `"Mitarbeiter wählen"` oder
-     `"Aus 22 Mitarbeitern wählen"` wenn 'aus N' Sinn macht
-   - select mit options `["Vollzeit","Teilzeit","Minijob",…]` →
-     `"z. B. Vollzeit, Teilzeit"`
-   - date "Anreisedatum" → `"Wann kommt die Katze?"`
-   - textarea "Notizen" → `"Besonderheiten, Wünsche, Allergien..."`
-
-2. **EIN Write-Aufruf** auf `/home/user/app/.placeholder-suggestions.json`
-   mit ALLEN Vorschlägen. Format: Pro Eintrag in `tasks` ein Top-Level-Key
-   mit dem `file`-Basename (z. B. `"AufenthalteDialog.tsx"`), darunter ein
-   Map `{ key → placeholder-text }`.
-
-   Beispiel-Skelett (zeigt alle Feldtypen):
-   ```json
-   {
-     "ZimmerDialog.tsx": {
-       "zimmer_nummer":       "z. B. Z-101",
-       "zimmer_bezeichnung":  "z. B. Ruheraum Ost",
-       "zimmer_typ":          "Wähle einen Zimmertyp",
-       "zimmer_kapazitaet":   "z. B. 2",
-       "zimmer_beschreibung": "Ausstattung, Besonderheiten..."
-     },
-     "AufenthalteDialog.tsx": {
-       "aufenthalt_tier":         "Welches Tier kommt?",
-       "aufenthalt_zimmer":       "Welches Zimmer zuweisen?",
-       "aufenthalt_leistungen":   "Welche Leistung?",
-       "aufenthalt_ankunft":      "Wann kommt das Tier?",
-       "aufenthalt_abreise":      "Wann reist es ab?",
-       "aufenthalt_behandlung":   "Behandlung, Fütterung, Verhalten...",
-       "aufenthalt_gesamtkosten": "z. B. 234,50",
-       "aufenthalt_notizen":      "Spezielle Wünsche, Notizen..."
-     }
-   }
-   ```
-
-   Quote-Hinweis: Wert ist ein JSON-String. Verwende einfache Anführungszeichen
-   ('), keine doppelten ("). Der Apply-Script strippt doppelte Quotes
-   trotzdem als Sicherheit — kein Build-Bruch möglich.
-
----
-
-## AUFGABE 2 — Form-Enhancements (nur wenn `formEnhancements`-Feld vorhanden)
-
-Befolge die Heuristik unten für fieldOrder, defaults UND computed. Sei bei
-defaults großzügig (Datum=heute, Anzahl=1, Status=erster offener Eintrag, …).
-Schreibe die Datei unter `formEnhancements.configPath` mit Write vollständig
-neu. Format:
-
-```ts
-import type { FormEnhancements } from './types';
-
-export const formEnhancements: FormEnhancements = {
-  // fieldOrder-Einträge sind ENTWEDER Strings ODER { row: [...], cols?: '...' }-
-  // Objekte für Spalten-Layouts (PLZ+Ort, Vorname+Nachname, etc.). Der Python-
-  // Generator hat row-Pairs im Skeleton vorgesetzt — behandle sie als unteilbare
-  // Atoms: umsortieren OK, in einzelne Strings auflösen verboten.
-  fieldOrder: ['key1', { row: ['plz','ort'], cols: '1fr 2fr' }, 'key2', ...],
-  defaults: {
-    // type 'date/date' → ohne withTime
-    'datum':   { kind: 'today' },
-    // type 'date/datetimeminute' → withTime: true (sonst falsches Format!)
-    'anreise': { kind: 'today',       withTime: true },
-    'abreise': { kind: 'todayOffset', days: 3, withTime: true },
-    // KEIN literal-Default für `naechte` o.ä., wenn der Key in `computed` als
-    // dateDiff vorkommt — siehe Regel unten "computed schlägt default NICHT".
-    // 'naechte': { kind: 'literal', value: 1 },  ← FALSCH bei dateDiff-computed
-    'status':  { kind: 'lookup', key: 'offen', label: 'Offen' },
-  },
-  computed: {                                         // sei großzügig — lieber produzieren als weglassen
-    // MODUS 1: Formel als String — Standard, immer bevorzugen.
-    // Erlaubte Bausteine: field(key), applookup(ownKey, lookupKey),
-    // dateDiff(from, to, days|hours), bare Zahlen, + - * /, Klammern.
-    // Ein Build-Step parst die Strings vor `npm run build` zu Trees.
-    'mwst':        'field(netto) * 0.19',
-    'gesamtpreis': 'applookup(zimmer, tagespreis) * dateDiff(anreise, abreise, days) + applookup(zusatzleistung, preis)',
-    // MODUS 2: Inline-Funktion — NUR wenn Formel nicht reicht (Conditionals,
-    // Schleifen, Multi-Lookup-Summen, Lookup-Switches). Pure Funktion mit ctx-API.
-    'gesamtpreis_mit_einheit': (fields, ctx) => {
-      const basis  = (ctx.applookup('zimmer','tagespreis') ?? 0)
-                   * (ctx.dateDiff('anreise','abreise') ?? 0);
-      const zPreis = ctx.applookup('zusatzleistung','preis') ?? 0;
-      const e      = ctx.applookupAny('zusatzleistung','preiseinheit');
-      const k      = (e && typeof e === 'object' && 'key' in e) ? (e as {key:string}).key : (typeof e === 'string' ? e : null);
-      const n      = ctx.dateDiff('anreise','abreise') ?? 0;
-      const zusatz = k === 'pro_tag'   ? zPreis * n
-                   : k === 'pro_woche' ? zPreis * (n / 7)
-                   :                     zPreis;     // einmalig / sonst
-      return basis + zusatz;
-    },
-  },
-};
-```
-
-Im Formel-Modus normale Mathematik: `*` und `/` binden stärker als `+` und `-`,
-Klammern zum Gruppieren erlaubt. Im Funktions-Modus DARF NUR `ctx.*` aufgerufen
-werden — kein fetch, kein localStorage, kein eval. Bei fehlenden Operanden
-returne `null` oder behandle als 0 — niemals NaN durchreichen.
-
----
-
-## GANZ AM ENDE (zwei Schritte, in dieser Reihenfolge)
-
-1. Schreibe `.form-polish-report.json` (mit Write-Tool, nicht Bash) im Format:
-
-```json
-{
-  "entities": {
-    "Auftraege": {
-      "placeholders_set":  9,
-      "defaults_keys":    ["auftragsdatum", "status", "arbeitsstunden"],
-      "computed_keys":    ["arbeitskosten", "summe_arbeiten", "gesamt"],
-      "reason":           "Stunden × Stundensatz (Applookup Mitarbeiter) + Material × Preis"
-    },
-    "Kunden": {
-      "placeholders_set":  9,
-      "defaults_keys":    [],
-      "computed_keys":    [],
-      "reason":           "Reine Stammdaten, nichts berechenbar"
-    }
-  }
-}
-```
-
-Eine Zeile pro Entity. `reason` ist Pflicht — bei leerem `computed_keys` MUSST
-du erklären warum (nichts berechenbar / keine Applookup-Kette / kein
-Numerikfeld …).
-
-2. ERST DANACH: `rm /home/user/app/.placeholder-tasks.json`
-
-Kurze Status-Antwort. Keine Re-Reads.
-"""
-
-SUBAGENT_TOOLS = ["Read", "Write", "Edit", "MultiEdit", "Bash", "Glob", "Grep"]
+SUBAGENT_TOOLS = ["Read", "Write", "Edit", "Bash", "Glob", "Grep"]
 
 # ── System prompt variants ──────────────────────────────────────────
 
@@ -507,25 +164,17 @@ async def main():
     # Build phase support for two-phase builds
     build_phase = os.getenv('BUILD_PHASE', 'all')  # "dashboard", "intents", or "all"
 
-    # Subagent definitions. form_polish is registered in every phase (also
-    # "dashboard") so the main-agent can dispatch it via subagent_type="form_polish"
-    # without having to read a prompt file from disk. intent_builder is only
-    # needed when the build includes the intents phase.
-    agents = {
-        "form_polish": AgentDefinition(
-            description="Polishes generated CRUD forms: fills placeholder=\"\" with helpful hints, writes per-entity formEnhancements configs (fieldOrder, defaults, computed formulas), and produces .form-polish-report.json. Runs from .placeholder-tasks.json as task list.",
-            prompt=FORM_POLISH_PROMPT,
-            tools=SUBAGENT_TOOLS,
-            model="haiku",
-        ),
-    }
+    # Subagent definitions — only needed for phases that use orchestration
+    agents = None
     if build_phase in ("intents", "all"):
-        agents["intent_builder"] = AgentDefinition(
-            description="Builds one intent-specific UI page from scratch. Give it the file path to create and the intent description.",
-            prompt=INTENT_BUILDER_PROMPT,
-            tools=SUBAGENT_TOOLS,
-            model="inherit",
-        )
+        agents = {
+            "intent_builder": AgentDefinition(
+                description="Builds one intent-specific UI page from scratch. Give it the file path to create and the intent description.",
+                prompt=INTENT_BUILDER_PROMPT,
+                tools=SUBAGENT_TOOLS,
+                model="inherit",
+            ),
+        }
 
     # Select system prompt based on build phase
     if build_phase == "dashboard":
@@ -535,7 +184,6 @@ async def main():
 
     options = ClaudeAgentOptions(
         hooks={
-            "PreToolUse": [HookMatcher(matcher="Read", hooks=[_block_subagent_files_for_main_agent], timeout=10)],
             "PostToolUse": [HookMatcher(matcher=None, hooks=[_on_post_tool_use], timeout=60)],
         },
         system_prompt={
@@ -551,19 +199,13 @@ async def main():
         model="claude-sonnet-4-6",
     )
 
-    options.agents = agents
+    # Only register agents when needed (Phase 2 / all)
+    if agents:
+        options.agents = agents
 
     # Session-Resume Unterstützung
     # BUG: agents + resume crashes the Claude CLI (tested SDK 0.1.50 + 0.1.58).
-    # When `form_polish` runs as a formal AgentDefinition in Phase 1, the JSONL
-    # contains `subagent_type="form_polish"` tool-use blocks. On resume the CLI
-    # replays those blocks and tries to resolve the agent — if we drop `agents`,
-    # the type lookup fails inside __aenter__ and the SDK crashes before any of
-    # our code runs.
-    #
-    # The reverse trade-off works: keep agents registered, drop the resume.
-    # Phase 2 then starts as a fresh session (no Phase-1 conversation history),
-    # but the agent registry stays consistent and `intent_builder` can still run.
+    # Skip resume when agents are registered — Phase 2 doesn't need conversation history.
     resume_session_id = os.getenv('RESUME_SESSION_ID')
     if agents and resume_session_id:
         print(f"[KLAR] Skipping resume (agents + resume = SDK crash)")
@@ -721,10 +363,11 @@ SKIP intent UIs when: \
 Only proceed if there is at least ONE workflow that genuinely \
 cannot fit in the dashboard because of its complexity. \
 \
-**IF SKIPPING:** The sidebar currently shows ghost rows ("Abläufe — werden erstellt …"). \
+**IF SKIPPING:** The dashboard currently shows WorkflowPlaceholders (loading skeletons). \
 You MUST clean them up before stopping: \
-1. Edit src/config/intents.ts — change `export const INTENTS_PENDING = true;` \
-   to `export const INTENTS_PENDING = false;` (one-line Edit, nothing else) \
+1. Edit src/App.tsx — remove the WorkflowPlaceholders import and replace \
+   `<><div className="mb-8"><WorkflowPlaceholders /></div><DashboardOverview /></>` \
+   with just `<DashboardOverview />` \
 2. Run 'npm run build' and STOP.
 
 2. IF intent UIs are justified, DISPATCH 'intent_builder' subagents IN PARALLEL (in a single response) for each intent:
@@ -741,28 +384,25 @@ Props: items (id, title, subtitle, status, stats), onSelect
      * StatusBadge from '@/components/StatusBadge' — universal status badge. Props: statusKey, label
    - Tell it to import types, APP_IDS, LivingAppsService, extractRecordId, createRecordUrl from the scaffold
    - Remind: lookup fields when WRITING use plain string keys, NOT {key, label} objects
-   - CRITICAL — do NOT use any pre-generated {Entity}Dialog inside the intent UI. \
-The {Entity}Dialog components are the generic CRUD forms with every field and a photo-scan modal — \
-they break the intent flow. The intent builder MUST build a task-tailored inline UI per step, \
-showing only the fields relevant for that step's decision and the most ergonomic input method \
-(date-range picker, tile-style multi-select, live total card, etc.). Submit calls \
-LivingAppsService.create<X>Entry() directly with correctly formatted fields (lookup = plain key string, \
-applookup = full URL via createRecordUrl, multipleapplookup = string[] of URLs).
+   - CRITICAL: Tell it which {Entity}Dialog components exist and MUST be used for record creation. \
+List ALL available dialogs by name (e.g., "ArtikelDialog from '@/components/dialogs/ArtikelDialog'") \
+and their list props (e.g., "einkaufsgruppeList={einkaufsgruppe}"). \
+The intent builder MUST use these dialogs for creating new records — NEVER build inline forms. \
+Every step that involves selecting a record must ALSO show a "Neu erstellen" button opening the dialog.
 
 DO NOT dispatch 'dashboard_builder'.
 
 3. After ALL intent_builder subagents complete:
-   - Edit src/App.tsx to add lazy imports and routes for the new intent pages.
-     CRITICAL: imports ONLY inside the `// <custom:imports>` markers, routes ONLY
-     inside the `{/* <custom:routes> */}` markers; keep everything else intact.
-   - Edit src/config/intents.ts to REGISTER every intent page — that puts it into
-     the SIDEBAR ("Abläufe" section renders from this registry; do NOT add any
-     navigation cards to the dashboard):
-     * icon imports inside `// <custom:intent-imports>`, entries inside `// <custom:intents>`
-     * entry shape: { path: '/intents/{slug}', label: '1-3 German words', icon: IconX, description: 'one line' }
-     * `path` must equal the App.tsx route; pick a fitting Tabler icon (COMPONENT reference, not JSX)
-     * Also change `export const INTENTS_PENDING = true;` to `false` — this swaps the
-       sidebar's ghost rows for your real entries
+   - Edit src/App.tsx to:
+     * Remove the WorkflowPlaceholders import and its usage from the index route
+     * Add lazy imports and routes for the new intent pages
+     * CRITICAL: Keep ALL existing imports, providers (ActionsProvider), wrappers (ErrorBoundary), and route structure intact — only ADD intent routes and remove WorkflowPlaceholders
+   - Read src/pages/DashboardOverview.tsx, then Edit it to ADD a workflow navigation section \
+at the TOP of the dashboard (before other content):
+     * NO section header or title — just the cards directly
+     * Cards with LEFT accent border (border-l-4 border-primary) + icon + title + description + IconChevronRight arrow
+     * Each card is a clickable <a href="#/intents/{slug}"> link
+     * Cards: bg-card border border-border rounded-xl p-4 shadow-sm hover:shadow-md transition-shadow
    - Run 'npm run build', fix any TypeScript errors, keep fixing until build succeeds
 
 4. After 'npm run build' succeeds, STOP immediately.
@@ -840,10 +480,11 @@ SKIP intent UIs when: \
 Only proceed with intent UIs if there is at least ONE workflow that genuinely \
 cannot fit in the dashboard because of its complexity. \
 \
-**IF SKIPPING:** The sidebar currently shows ghost rows ("Abläufe — werden erstellt …"). \
+**IF SKIPPING:** The dashboard currently shows WorkflowPlaceholders (loading skeletons). \
 You MUST clean them up before stopping: \
-1. Edit src/config/intents.ts — change `export const INTENTS_PENDING = true;` \
-   to `export const INTENTS_PENDING = false;` (one-line Edit, nothing else) \
+1. Edit src/App.tsx — remove the WorkflowPlaceholders import and replace \
+   `<><div className="mb-8"><WorkflowPlaceholders /></div><DashboardOverview /></>` \
+   with just `<DashboardOverview />` \
 2. Run 'npm run build' and STOP.
 
 2. IF intent UIs are justified, DISPATCH ALL SUBAGENTS IN PARALLEL (in a single response):
@@ -861,26 +502,22 @@ Props: items (id, title, subtitle, status, stats), onSelect
         * StatusBadge from '@/components/StatusBadge' — universal status badge. Props: statusKey, label
       - Tell it to import types, APP_IDS, LivingAppsService, extractRecordId, createRecordUrl from the scaffold
       - Remind: lookup fields when WRITING use plain string keys, NOT {key, label} objects
-      - CRITICAL — do NOT use any pre-generated {Entity}Dialog inside the intent UI. \
-The {Entity}Dialog components are the generic CRUD forms with every field and a photo-scan modal — \
-they break the intent flow. The intent builder MUST build a task-tailored inline UI per step, \
-showing only the fields relevant for that step's decision and the most ergonomic input method \
-(date-range picker, tile-style multi-select, live total card, etc.). Submit calls \
-LivingAppsService.create<X>Entry() directly with correctly formatted fields (lookup = plain key string, \
-applookup = full URL via createRecordUrl, multipleapplookup = string[] of URLs).
+      - CRITICAL: Tell it which {Entity}Dialog components exist and MUST be used for record creation. \
+List ALL available dialogs by name and their list props. \
+The intent builder MUST use these dialogs — NEVER inline forms. \
+Every step that involves selecting a record must ALSO show a "Neu erstellen" button opening the dialog.
 
 3. After ALL subagents complete:
-   - Edit src/App.tsx to add lazy imports and routes for the new intent pages.
-     CRITICAL: imports ONLY inside the `// <custom:imports>` markers, routes ONLY
-     inside the `{/* <custom:routes> */}` markers; keep everything else intact.
-   - Edit src/config/intents.ts to REGISTER every intent page — that puts it into
-     the SIDEBAR ("Abläufe" section renders from this registry; do NOT add any
-     navigation cards to the dashboard):
-     * icon imports inside `// <custom:intent-imports>`, entries inside `// <custom:intents>`
-     * entry shape: { path: '/intents/{slug}', label: '1-3 German words', icon: IconX, description: 'one line' }
-     * `path` must equal the App.tsx route; pick a fitting Tabler icon (COMPONENT reference, not JSX)
-     * Also change `export const INTENTS_PENDING = true;` to `false` — this swaps the
-       sidebar's ghost rows for your real entries
+   - Edit src/App.tsx to:
+     * Remove the WorkflowPlaceholders import and its usage from the index route
+     * Add lazy imports and routes for the new intent pages
+     * CRITICAL: Keep ALL existing imports, providers (ActionsProvider), wrappers (ErrorBoundary), and route structure intact — only ADD intent routes and remove WorkflowPlaceholders
+   - Read src/pages/DashboardOverview.tsx, then Edit it to ADD a workflow navigation section \
+at the TOP of the dashboard (before other content):
+     * NO section header or title — just the cards directly
+     * Cards with LEFT accent border (border-l-4 border-primary) + icon + title + description + IconChevronRight arrow
+     * Each card is a clickable <a href="#/intents/{slug}"> link
+     * Cards: bg-card border border-border rounded-xl p-4 shadow-sm hover:shadow-md transition-shadow
    - Run 'npm run build', fix any TypeScript errors, keep fixing until build succeeds
 
 4. After 'npm run build' succeeds, STOP immediately.
@@ -912,21 +549,19 @@ CRITICAL: Dispatch ALL subagents in a SINGLE response for maximum parallelism.""
             t_last_step = now
 
             if isinstance(message, AssistantMessage):
-                actor = _actor_fields(message.parent_tool_use_id)
                 for block in message.content:
                     if isinstance(block, TextBlock):
-                        print(json.dumps({"type": "think", "content": block.text, "t": elapsed, "dt": dt, "model": message.model, **actor}), flush=True)
+                        print(json.dumps({"type": "think", "content": block.text, "t": elapsed, "dt": dt}), flush=True)
 
                     elif isinstance(block, ToolUseBlock):
-                        print(json.dumps({"type": "tool", "tool": block.name, "tool_use_id": block.id, "input": str(block.input), "t": elapsed, "dt": dt, "model": message.model, **actor}), flush=True)
+                        print(json.dumps({"type": "tool", "tool": block.name, "input": str(block.input), "t": elapsed, "dt": dt}), flush=True)
 
             elif isinstance(message, UserMessage):
                 if isinstance(message.content, list):
-                    actor = _actor_fields(message.parent_tool_use_id)
                     for block in message.content:
                         if isinstance(block, ToolResultBlock) and _LOG_LEVEL == "debug":
                             content = str(block.content)[:4000] if block.content else ""
-                            print(json.dumps({"type": "tool_result", "tool_use_id": block.tool_use_id, "output": content, "is_error": block.is_error, "t": elapsed, **actor}), flush=True)
+                            print(json.dumps({"type": "tool_result", "tool_use_id": block.tool_use_id, "output": content, "is_error": block.is_error, "t": elapsed}), flush=True)
 
             elif isinstance(message, ResultMessage):
                 status = "success" if not message.is_error else "error"
